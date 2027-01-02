@@ -1,4 +1,3 @@
-import contextvars
 import json
 import logging
 import re
@@ -6,7 +5,6 @@ from datetime import date as date_type, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.encoders import jsonable_encoder
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
@@ -16,6 +14,7 @@ from app.money import currency
 from app.dashboard import calculations as calc, insights
 from app.core.db import get_session
 from app.llm import ask as asking
+from app.llm import ask_jobs
 from app.llm import quick_add as quick_add_rules
 from app.llm import models_store, search
 from app.llm.common import RANGE_LABELS, active_username, resolve_named_range
@@ -477,28 +476,32 @@ def ask(payload: AskIn, session: Session = Depends(get_session)):
 
 
 @router.post("/ask/stream")
-def ask_stream(payload: AskIn, session: Session = Depends(get_session)):
+def ask_stream(payload: AskIn):
     """Ask as it goes, one JSON object a line (app/llm/ask.py steps): the
     figures show as soon as they're found and the words as they're written,
-    instead of nothing until the end. A plain generator, so Starlette runs it
-    in its threadpool; each step in this request's context (its profile)."""
-    steps = asking.steps(session, payload.question.strip(), payload.thread_id, stream=True)
-    return StreamingResponse(ndjson(steps, contextvars.copy_context()), media_type="application/x-ndjson",
-                             headers={"Cache-Control": "no-store"})
+    instead of nothing until the end. It runs as a job (app/llm/ask_jobs.py):
+    the first line names it, and leaving or reloading the page doesn't stop it."""
+    return _follow(ask_jobs.start(payload.question.strip(), payload.thread_id), 0)
 
 
-def ndjson(steps, context: contextvars.Context):
-    """Each step as a line of JSON, run in the request's context; a failure
-    ends it with a done line saying so, not a cut-off answer."""
-    try:
-        while True:
-            try:
-                event = context.run(next, steps)
-            except StopIteration:
-                return
-            yield json.dumps(jsonable_encoder(event)) + "\n"
-    except Exception as e:
-        logger.exception("Ask stopped")
-        yield json.dumps({"step": "done", "answer": f"Something went wrong: {e}", "range": "this_month"}) + "\n"
-    finally:
-        context.run(steps.close)
+@router.get("/ask/jobs")
+def ask_jobs_running():
+    """This profile's questions still being answered: a page opened again picks them up."""
+    return [job.summary() for job in ask_jobs.running()]
+
+
+@router.get("/ask/jobs/{job_id}")
+def ask_job(job_id: str, after: int = 0):
+    """A job's steps after the one numbered `after` (each has its `seq`), as they come."""
+    job = ask_jobs.find(job_id)
+    if job is None:
+        raise HTTPException(404, "That answer is no longer being worked on.")
+    return _follow(job, after)
+
+
+def _follow(job: "ask_jobs.Job", after: int) -> StreamingResponse:
+    def each():
+        yield json.dumps({"step": "job", **job.summary()}) + "\n"
+        for step in ask_jobs.follow(job, after):
+            yield json.dumps(step) + "\n"
+    return StreamingResponse(each(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})

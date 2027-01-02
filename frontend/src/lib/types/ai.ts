@@ -48,12 +48,21 @@ export type AskCard = Omit<AskFound, 'rows'>;
 
 /** One line of /api/llm/ask/stream, in the order they come. `seconds`: how long that step took. */
 export type AskStep =
+  | ({ step: 'job' } & AskJob)
   | { step: 'understanding' }
   | { step: 'understood'; chips: string[]; seconds: number }
   | ({ step: 'found'; seconds: number } & AskFound)
   | { step: 'writing' }
   | { step: 'text'; text: string }
   | ({ step: 'done' } & AskResponse);
+
+/** A question being answered on the server: leaving or reloading the page doesn't stop it. */
+export interface AskJob {
+  job_id: string;
+  question: string;
+  thread_id: number | null;
+  done: boolean;
+}
 
 export interface ChatThread {
   id: number;

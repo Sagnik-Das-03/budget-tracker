@@ -66,6 +66,19 @@ def _search_conditions(search: str) -> list:
 
 ID_HIGH_KEY = "txn_id_high"  # + _YYYY: the highest id ever given that year (next_id)
 
+class NotIncome(ValueError):
+    """Money going out, filed under the income category (main.py: a 422)."""
+
+
+def check_type(category: Category, transaction_type) -> None:
+    """Money going out is never filed under the income category: every total
+    follows the type, so it would count as spending while reading as income.
+    Money coming back in a spending category is a refund, and fine."""
+    if category.is_income and TransactionType(transaction_type) == TransactionType.expense:
+        raise NotIncome(f"{category.name} is the category for money coming in: "
+                        "choose Income as the type, or another category.")
+
+
 class TransactionRepository:
     def __init__(self, session: Session):
         self.session = session
@@ -364,7 +377,12 @@ class TransactionRepository:
         notes: Optional[str] = None,
         source: TransactionSource = TransactionSource.app,
         transaction_id: Optional[str] = None,
+        as_it_was: bool = False,
     ) -> Transaction:
+        """`as_it_was`: a row put back from a saved copy, kept as it was then
+        (check_type is for what is entered now)."""
+        if not as_it_was:
+            check_type(category, transaction_type)
         tid = transaction_id or self.next_id(date.year)
         h = content_hash(
             date=date, description=description, amount=amount, transaction_type=transaction_type.value
@@ -404,6 +422,8 @@ class TransactionRepository:
         txn = self.get_by_transaction_id(transaction_id)
         if not txn:
             return None
+        if category is not None or transaction_type is not None:
+            check_type(category or txn.category, transaction_type or txn.transaction_type)
         if date is not None:
             txn.date = date
             txn.period_key = period_key_for(date)
@@ -698,6 +718,7 @@ class TransactionRepository:
                     category=category,
                     account=account,
                     notes=snap["notes"],
+                    as_it_was=True,  # the Sheet's copy, kept as the Sheet has it
                 )
         if keep == "sheets" and txn.conflict_sheet_snapshot:
             snap = json.loads(txn.conflict_sheet_snapshot)

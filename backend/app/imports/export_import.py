@@ -212,7 +212,7 @@ def import_tenant_data(session: Session, data: dict[str, Any], profile: Optional
             description=t["description"], amount=t["amount"],
             transaction_type=TransactionType(t["transaction_type"]),
             category=category, account=account, notes=t.get("notes"),
-            source=TransactionSource.legacy_import,
+            source=TransactionSource.legacy_import, as_it_was=True,
         )
         created += 1
 

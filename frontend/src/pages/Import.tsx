@@ -291,7 +291,8 @@ export function Import() {
                         <Select value={rs.category} onValueChange={(v) => change([{ row_key: rs.row.row_key, category: v }])}>
                           <SelectTrigger size="sm" className="w-[150px]"><SelectValue /></SelectTrigger>
                           <SelectContent>
-                            {categories.data?.map((c) => <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>)}
+                            {categories.data?.filter((c) => !(c.is_income && rs.row.transaction_type === 'Expense'))  // refused for money going out
+                              .map((c) => <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>)}
                           </SelectContent>
                         </Select>
                         {rs.guessing && reading && <span className="text-xs text-muted-foreground" title="The AI hasn't reached this one yet">AI…</span>}

@@ -48,8 +48,10 @@ def home(tmp_path, monkeypatch):
 def call(router, method, path, body=None, overrides=None):
     """(status, JSON answer) of one request to an app made of `router` alone;
     `overrides`: FastAPI dependency overrides, such as who is logged in."""
+    from app.main import app as real
     app = FastAPI()
     app.include_router(router)
+    app.exception_handlers.update(real.exception_handlers)  # its errors answered as the app answers them
     app.dependency_overrides.update(overrides or {})
     sent = []
     path, _, query = path.partition("?")

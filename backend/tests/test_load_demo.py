@@ -21,7 +21,7 @@ def rows(session):
 def stopped_in_september(session):
     seed_demo_data(session, today=date(2026, 9, 24))
     like = rows(session)[0]
-    TransactionRepository(session).create(date=date(2026, 12, 18), description="Test", amount=5, transaction_type="Expense",
+    TransactionRepository(session).create(date=date(2026, 12, 18), description="Test", amount=5, transaction_type=like.transaction_type,
                                           category=like.category, account=like.account)
     return session
 

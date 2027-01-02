@@ -1,8 +1,11 @@
 """A profile's sync can be switched off: nothing syncs it until it's back on."""
 from app.sync import scheduler
+from tests.test_api_wiring import home  # noqa: F401  (fixture)
 
 
-def test_switched_off_nothing_syncs_and_its_changes_wait(monkeypatch):
+def test_switched_off_nothing_syncs_and_its_changes_wait(home, monkeypatch):  # noqa: F811
+    """On a profile of its own: switched off is stored in the open profile, and
+    without one it was whichever profile an earlier test left open."""
     cycles = []
     monkeypatch.setattr(scheduler, "is_credentials_configured", lambda: True)
     monkeypatch.setattr(scheduler, "_current_spreadsheet_id", "sheet-1")

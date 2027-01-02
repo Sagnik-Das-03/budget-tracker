@@ -224,3 +224,18 @@ def test_only_the_admin_profile_on_this_computer_manages_models(store, monkeypat
     monkeypatch.setattr(auth, "is_admin_profile_active", lambda: True)
     upload("mine.litertlm")
     assert [m["key"] for m in llm_api.list_models()["models"]] == ["mine"]
+
+
+def test_a_failed_download_is_said_to_end_only_once_cleaned_up(store, hugging_face, monkeypatch):
+    """The Admin page (and wait_done) sees it end: by then nothing of it is left."""
+    hugging_face["body"] = b"<html>not found</html>" * 100
+    drop = models_store.Writer.drop
+
+    def slow_drop(self):
+        time.sleep(0.3)  # the cleanup taking a while
+        drop(self)
+    monkeypatch.setattr(models_store.Writer, "drop", slow_drop)
+    models_store.download(hugging_face["url"])
+    wait_done()
+    assert "isn't a LiteRT-LM" in models()["some_model_1b"]["error"]
+    assert not list(config.settings.lite_llm_dir.iterdir())

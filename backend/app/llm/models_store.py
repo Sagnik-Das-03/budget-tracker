@@ -236,23 +236,35 @@ def _from_url(url: str, key: str) -> Iterator[bytes]:
             yield chunk
 
 
+STOPPED = "The download stopped. Check the link and the internet connection, and try again."
+
+
+def _ended(key: str, error: Optional[str]) -> None:
+    """Said only once what's left of it is cleaned up: whoever sees a download
+    end (the Admin page, a test) sees only what stays."""
+    if error:
+        _busy[key].update(how=None, error=error)
+    else:
+        _busy.pop(key, None)
+
+
 def _download(key: str, file_name: str, url: str) -> None:
-    writer = None
+    writer, error = None, None
     try:
         writer = Writer(key, file_name)
         for chunk in _from_url(url, key):
             writer.write(chunk)
         writer.finish()
-        _busy.pop(key, None)
         logger.info("Model %s downloaded", file_name)
     except ModelError as e:
-        _busy[key].update(how=None, error=str(e))
+        error = str(e)
     except Exception as e:  # the network, mostly
         logger.warning("Model %s download failed: %s", file_name, e)
-        _busy[key].update(how=None, error="The download stopped. Check the link and the internet connection, and try again.")
+        error = STOPPED
     finally:
         if writer:
             writer.drop()  # nothing left behind once it's in place, or if it failed
+    _ended(key, error)
 
 
 def _hugging_face_repo(url: str) -> Optional[tuple[str, str]]:
@@ -292,7 +304,7 @@ def _openvino_files(site: str, repo: str) -> list[tuple[str, int]]:
 def _download_openvino(key: str, name: str, site: str, repo: str, files: list[tuple[str, int]]) -> None:
     """Every file into <key>.part, then renamed to <key> once all are in: a
     model half there is never loaded."""
-    part = settings.lite_llm_dir / f"{key}.part"
+    part, error = settings.lite_llm_dir / f"{key}.part", None
     try:
         shutil.rmtree(part, ignore_errors=True)
         part.mkdir(parents=True)
@@ -308,15 +320,15 @@ def _download_openvino(key: str, name: str, site: str, repo: str, files: list[tu
                     _busy[key]["done"] = done
         (part / NAME).write_text(name, encoding="utf-8")
         part.replace(settings.lite_llm_dir / key)
-        _busy.pop(key, None)
         logger.info("OpenVINO model %s downloaded", repo)
     except ModelError as e:
-        _busy[key].update(how=None, error=str(e))
+        error = str(e)
     except Exception as e:  # the network, mostly
         logger.warning("OpenVINO model %s download failed: %s", repo, e)
-        _busy[key].update(how=None, error="The download stopped. Check the link and the internet connection, and try again.")
+        error = STOPPED
     finally:
         shutil.rmtree(part, ignore_errors=True)
+    _ended(key, error)
 
 
 def download(url: str) -> None:

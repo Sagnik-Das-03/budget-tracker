@@ -11,7 +11,9 @@ const server = vi.hoisted(() => ({ release: () => {} }));
 vi.mock('@/components/ui/select', () => import('./nativeSelect'));
 vi.mock('../lib/api', () => {
   const model = (key: string) => ({ key, name: key, sha256: 'ab', tasks: [], size: 1e9, runs_on: 'cpu', here: true, file: `${key}.litertlm` });
-  const models = { runtime: true, models: [model('small'), model('web_build')], tasks: [{ task: 'query_parse', name: 'Ask and training', chosen: 'small' },
+  // An OpenVINO model on a copy without OpenVINO (the phone, or Linux): it says so.
+  const models = { runtime: true, runtimes: ['litert'], models: [model('small'), model('web_build'),
+    { ...model('fast_ov'), engine: 'openvino', file: 'fast_ov' }], tasks: [{ task: 'query_parse', name: 'Ask and training', chosen: 'small' },
     { task: 'train', name: 'AI training', chosen: null, same_as: 'Ask, AI search and Quick add' }] };
   return {
     api: {
@@ -30,6 +32,14 @@ const { AiModelsCard } = await import('../components/AiModelsCard');
 afterEach(cleanup);
 
 describe('choosing an AI model', () => {
+  it('names what runs each model, and says when this copy lacks it', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><AiModelsCard /></QueryClientProvider>);
+    expect(await screen.findByText('· OpenVINO')).toBeTruthy();
+    expect(screen.getByText('It needs OpenVINO, which this copy of the app doesn’t have.')).toBeTruthy();
+    expect(screen.queryByText(/made for OpenVINO/)).toBeNull();  // no OpenVINO here: not offered
+  });
+
   it('says it is checking, then shows why a model that cannot start was refused', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}><AiModelsCard /></QueryClientProvider>);

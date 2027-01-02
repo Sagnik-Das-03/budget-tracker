@@ -55,11 +55,7 @@ app/imports/statements/phonepe.py: [reportAssignmentType] Type "tuple[date | Non
 app/llm/router.py: [reportInvalidTypeForm] Variable not allowed in type expression
 app/llm/router.py: [reportOptionalMemberAccess] "Backend" is not a known attribute of "None"
 app/llm/router.py: [reportOptionalMemberAccess] "Backend" is not a known attribute of "None"
-app/llm/router.py: [reportOptionalMemberAccess] "ConstrainedDecodingConfig" is not a known attribute of "None"
 app/llm/router.py: [reportOptionalMemberAccess] "Engine" is not a known attribute of "None"
-app/llm/router.py: [reportOptionalMemberAccess] "LiteRtLmConstraintProviderType" is not a known attribute of "None"
-app/llm/router.py: [reportOptionalMemberAccess] "ResponseFormat" is not a known attribute of "None"
-app/llm/router.py: [reportOptionalMemberAccess] "ThinkingConfig" is not a known attribute of "None"
 app/llm/rules.py: [reportOptionalMemberAccess] "said" is not a known attribute of "None"
 app/llm/rules.py: [reportReturnType] Type "list[tuple[AiRule | Category, ...]]" is not assignable to return type "list[tuple[AiRule, Category]]"
 app/llm/search.py: [reportReturnType] Type "tuple[str, *tuple[Unknown | None, ...]]" is not assignable to return type "tuple[str, date | None, date | None]"

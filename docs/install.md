@@ -70,8 +70,9 @@ all: make a backup first.
   too big for the setup file, and the app comes with none. Log in as admin,
   and on the Admin page under **AI models** add any LiteRT-LM model (a
   `.litertlm` file): upload one you have, or paste its Hugging Face download
-  link. Each is named after its file, with its SHA-256 shown so you can check
-  it. Then, on the same card, choose which model each feature uses. A feature
+  link. Or paste the Hugging Face page of a model made for OpenVINO (it has an
+  `openvino_model.xml`): on an Intel laptop's processor it answers several
+  times faster. Each model shows its SHA-256 so you can check it. Then, on the same card, choose which model each feature uses. A feature
   with no model chosen stays off, greyed out with a note.
 
 ## If it doesn't start

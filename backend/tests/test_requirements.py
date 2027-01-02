@@ -34,7 +34,7 @@ def _pins(path):
     pins = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         if "==" in line and not line.startswith("#"):
-            name, version = line.split("#")[0].split("==")
+            name, version = line.split("#")[0].split(";")[0].split("==")  # without "; sys_platform == ..."
             pins[re.sub(r"\[.*\]", "", name).strip().lower()] = version.strip()
     return pins
 

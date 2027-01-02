@@ -33,10 +33,27 @@ class ModelCantLoad(RuntimeError):
             "for one, runs only on a graphics chip. Choose another model on the Admin page.")
 
 
+# An OpenVINO model is a folder: this file, and what it needs beside it.
+OPENVINO_FILE = "openvino_model.xml"
+OPENVINO_NEEDED = ("openvino_model.bin", "openvino_tokenizer.xml", "openvino_detokenizer.xml")
+
+
+def is_openvino_model(folder: Path) -> bool:
+    return all((folder / name).is_file() for name in (OPENVINO_FILE, *OPENVINO_NEEDED))
+
+
 def model_path(model_key: str) -> Path:
-    """A model's file: the one .litertlm in its own folder under the models
-    folder (models_store.py puts it there). Each model's caches, named after
-    its file, are written beside it. A path that doesn't exist when it's gone."""
+    """A model's file in its own folder under the models folder (models_store.py
+    puts it there): the one .litertlm (each model's caches, named after it, are
+    written beside it), or a whole OpenVINO model's openvino_model.xml. A path
+    that doesn't exist when it's gone."""
     folder = settings.lite_llm_dir / model_key
     found = sorted(folder.glob("*.litertlm")) if folder.is_dir() else []
-    return found[0] if found else folder / f"{model_key}.litertlm"
+    if found:
+        return found[0]
+    return folder / OPENVINO_FILE if is_openvino_model(folder) else folder / f"{model_key}.litertlm"
+
+
+def engine_of(path: Path) -> str:
+    """Which runtime a model's file is for: "openvino" or "litert"."""
+    return "openvino" if path.name == OPENVINO_FILE else "litert"

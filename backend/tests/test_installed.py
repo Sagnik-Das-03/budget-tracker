@@ -191,6 +191,7 @@ def test_the_setup_takes_only_files_git_knows():
     assert not [f for f in files if "/data/" in f or f.endswith((".env", ".db", ".json", ".key", ".pyc"))]
     names = [r.split("==")[0] for r in build.requirements()]
     assert "fastapi" in names and "pytest" not in names and "litert-lm-api" in names  # the AI runtime; models come from the Admin page
+    assert any(r.startswith("openvino-genai==") and "win32" in r for r in build.requirements())  # the faster one, Windows only
 
 
 def test_the_setup_keeps_every_google_service_the_app_uses():

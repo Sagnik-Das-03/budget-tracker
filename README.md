@@ -38,6 +38,10 @@ Made-up data from the demo account (taken with `scripts/screenshots.py`).
 |---|---|
 | ![The Dashboard in dark mode](docs/screenshots/dashboard-dark.png) | <img src="docs/screenshots/phone-dashboard.png" width="190" alt="The Dashboard on a phone"> <img src="docs/screenshots/phone-transactions.png" width="190" alt="Transactions on a phone, with the amount in view"> |
 
+**Ask**, with the local AI: the question read back, the figure worked out by the app (not the model), where it came from, and the transactions behind it.
+
+![Ask: how much was spent in the last 3 months, with a bar per month and the 99 transactions behind it](docs/screenshots/chat.png)
+
 ## Features
 
 **The Dashboard**
@@ -321,7 +325,7 @@ flowchart LR
     DB[("SQLite<br/>ONE active user's file<br/>+ chat history + that user's<br/>own spreadsheet_id setting")]
     CREDS[("data/keys/credentials/&lt;username&gt;.enc<br/>per-profile service account key, encrypted<br/>(or the account's Google sign-in)")]
     SHEETS[("Google Sheets<br/>THAT user's own spreadsheet<br/>human-editable mirror")]
-    MODELS[["Local models<br/>.litertlm files picked on the Admin page<br/>via LiteRT-LM"]]
+    MODELS[["Local models<br/>picked on the Admin page<br/>via LiteRT-LM or OpenVINO"]]
 
     FE <-->|HTTP JSON| API
     FE <-.->|read/write, key namespaced| LS

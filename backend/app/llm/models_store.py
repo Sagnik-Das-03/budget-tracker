@@ -1,5 +1,6 @@
 """The local AI's model files: whatever the admin adds, by uploading a
-.litertlm file or downloading one from a Hugging Face link. App-wide, like the
+.litertlm file or downloading one from a Hugging Face link, or downloading an
+OpenVINO model (a folder of files) from its Hugging Face page. App-wide, like the
 backup: the admin profile manages it, on this computer only (api/llm.py).
 
 There is no built-in list of models and nothing is suggested: a model is any
@@ -21,7 +22,7 @@ from urllib.parse import unquote, urlsplit
 
 from app.core import paths
 from app.core.config import settings
-from app.llm.config import SAME_AS, TASKS, WHERE, model_path
+from app.llm.config import OPENVINO_FILE, OPENVINO_NEEDED, SAME_AS, TASKS, WHERE, engine_of, model_path
 
 logger = logging.getLogger("budget_tracker.models")
 
@@ -35,6 +36,9 @@ FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._ ()+-]{0,118}\.litertlm")
 # Which model does which task: only what the admin set. A task with none is off.
 CHOICES = paths.AI_TASKS
 RUNS_ON = "runs-on.txt"  # in the model's folder: cpu or gpu (runs_on)
+NAME = "name.txt"  # in an OpenVINO model's folder: its Hugging Face name (its files have none)
+# An OpenVINO model's files on Hugging Face: only these kinds are downloaded.
+OPENVINO_PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,118}\.(?:xml|bin|json|txt|model)")
 TASK_NAMES = {
     "autocomplete": "Suggestions while you type",
     "categorize": "Choosing categories",
@@ -70,22 +74,42 @@ def _checked_file(file_name: str) -> str:
 
 
 def added_keys() -> list[str]:
-    """The models here: each folder with a whole .litertlm file in it."""
+    """The models here: each folder with a whole .litertlm file or OpenVINO model in it."""
     folder = settings.lite_llm_dir
     if not folder.is_dir():
         return []
     return sorted(d.name for d in folder.iterdir() if d.is_dir() and KEY.fullmatch(d.name) and model_path(d.name).exists())
 
 
+def _name(key: str, path: Path) -> str:
+    if engine_of(path) == "openvino":
+        try:
+            return (path.parent / NAME).read_text(encoding="utf-8").strip() or key
+        except OSError:
+            return key
+    return name_for(path.name)
+
+
 def display_name(key: str) -> str:
     path = model_path(key)
-    return name_for(path.name) if path.exists() else key
+    return _name(key, path) if path.exists() else key
+
+
+def _weights(path: Path) -> Path:
+    """The file its fingerprint is of: the .litertlm, or an OpenVINO model's weights."""
+    return path.with_suffix(".bin") if engine_of(path) == "openvino" else path
+
+
+def _size(path: Path) -> int:
+    if engine_of(path) == "openvino":
+        return sum(f.stat().st_size for f in path.parent.iterdir() if f.is_file())
+    return path.stat().st_size
 
 
 def _fingerprint(key: str) -> Optional[str]:
     """Its SHA-256, kept beside it; worked out once (in the background) for a
     file put in the folder by hand."""
-    path = model_path(key)
+    path = _weights(model_path(key))
     kept = path.with_name(path.name + ".sha256")
     if kept.exists():
         return kept.read_text(encoding="utf-8").strip() or None
@@ -117,13 +141,14 @@ def listing() -> list[dict]:
         if (_busy.get(key) or {}).get("how"):
             continue  # shown below, while it is still coming
         path = model_path(key)
-        out.append({"key": key, "name": name_for(path.name), "file": path.name, "size": path.stat().st_size,
-                    "sha256": _fingerprint(key), "tasks": sorted(t for t, k in chosen.items() if k == key),
-                    "runs_on": runs_on(key), "here": True, "busy": None, "done": 0, "error": None})
+        kind = engine_of(path)
+        out.append({"key": key, "name": _name(key, path), "file": path.name if kind == "litert" else _name(key, path),
+                    "size": _size(path), "sha256": _fingerprint(key), "tasks": sorted(t for t, k in chosen.items() if k == key),
+                    "runs_on": runs_on(key), "engine": kind, "here": True, "busy": None, "done": 0, "error": None})
     for key, b in list(_busy.items()):  # being added, or adding it failed
         if b.get("how") or key not in added_keys():
             out.append({"key": key, "name": name_for(b["file"]), "file": b["file"], "size": b.get("size") or 0,
-                        "sha256": None, "tasks": [], "runs_on": None, "here": False, "busy": b.get("how"), "done": b.get("done", 0),
+                        "sha256": None, "tasks": [], "runs_on": None, "engine": b.get("engine", "litert"), "here": False, "busy": b.get("how"), "done": b.get("done", 0),
                         "error": b.get("error")})
     return out
 
@@ -230,8 +255,85 @@ def _download(key: str, file_name: str, url: str) -> None:
             writer.drop()  # nothing left behind once it's in place, or if it failed
 
 
+def _hugging_face_repo(url: str) -> Optional[tuple[str, str]]:
+    """https://huggingface.co/<owner>/<repo> (a model's page, not a file) ->
+    (where to ask, "<owner>/<repo>"); None for a file's link."""
+    parts = urlsplit(url.strip())
+    local = parts.hostname == "127.0.0.1" and parts.scheme == "http"  # tests
+    if "/resolve/" in parts.path or not (local or (parts.scheme == "https" and parts.hostname == "huggingface.co")):
+        return None
+    path = [p for p in parts.path.split("/") if p]
+    if len(path) < 2 or (len(path) > 2 and path[2] != "tree"):
+        return None
+    if not all(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}", p) for p in path[:2]):
+        return None
+    return f"{parts.scheme}://{parts.netloc}", f"{path[0]}/{path[1]}"
+
+
+def _openvino_files(site: str, repo: str) -> list[tuple[str, int]]:
+    """The model's files and sizes, from Hugging Face's list of them; only an
+    OpenVINO model's (ModelError for anything else)."""
+    request = urllib.request.Request(f"{site}/api/models/{repo}/tree/main", headers={"User-Agent": "BudgetTracker"})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as answer:
+            listed = json.loads(answer.read(4 * CHUNK))
+    except Exception as e:
+        logger.warning("Couldn't list the files of %s: %s", repo, e)
+        raise ModelError("Couldn't read that Hugging Face page. Check the link and the internet connection.") from e
+    files = [(f["path"], int(f.get("size") or 0)) for f in listed if isinstance(f, dict) and f.get("type") == "file"
+             and OPENVINO_PART.fullmatch(str(f.get("path", "")))]
+    names = {name for name, _ in files}
+    if not {OPENVINO_FILE, *OPENVINO_NEEDED} <= names:
+        raise ModelError("That page isn't an OpenVINO model: paste a .litertlm file's download link, "
+                         "or the page of a model made for OpenVINO (it has openvino_model.xml).")
+    return files
+
+
+def _download_openvino(key: str, name: str, site: str, repo: str, files: list[tuple[str, int]]) -> None:
+    """Every file into <key>.part, then renamed to <key> once all are in: a
+    model half there is never loaded."""
+    part = settings.lite_llm_dir / f"{key}.part"
+    try:
+        shutil.rmtree(part, ignore_errors=True)
+        part.mkdir(parents=True)
+        done = 0
+        for file_name, _ in files:
+            request = urllib.request.Request(f"{site}/{repo}/resolve/main/{file_name}", headers={"User-Agent": "BudgetTracker"})
+            with urllib.request.urlopen(request, timeout=60) as answer, open(part / file_name, "wb") as out:
+                while chunk := answer.read(CHUNK):
+                    done += len(chunk)
+                    if done > MAX_BYTES:
+                        raise ModelError("That model is far bigger than any this app can run.")
+                    out.write(chunk)
+                    _busy[key]["done"] = done
+        (part / NAME).write_text(name, encoding="utf-8")
+        part.replace(settings.lite_llm_dir / key)
+        _busy.pop(key, None)
+        logger.info("OpenVINO model %s downloaded", repo)
+    except ModelError as e:
+        _busy[key].update(how=None, error=str(e))
+    except Exception as e:  # the network, mostly
+        logger.warning("OpenVINO model %s download failed: %s", repo, e)
+        _busy[key].update(how=None, error="The download stopped. Check the link and the internet connection, and try again.")
+    finally:
+        shutil.rmtree(part, ignore_errors=True)
+
+
 def download(url: str) -> None:
-    """Starts it in the background; listing() shows how far it is."""
+    """Starts it in the background; listing() shows how far it is. A file's
+    link (.litertlm), or an OpenVINO model's Hugging Face page."""
+    found = _hugging_face_repo(url)
+    if found:
+        site, repo = found
+        files = _openvino_files(site, repo)
+        name = repo.split("/")[1]
+        key = key_for(name)
+        size = sum(s for _, s in files)
+        _room_for(size)
+        _start(key, name, "download", size)
+        _busy[key]["engine"] = "openvino"
+        threading.Thread(target=_download_openvino, args=(key, name, site, repo, files), daemon=True).start()
+        return
     file_name = _hugging_face_file(url)
     key = key_for(file_name)
     _room_for(0)

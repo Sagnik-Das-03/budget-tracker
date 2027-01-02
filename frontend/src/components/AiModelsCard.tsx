@@ -10,10 +10,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 
 const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(bytes < 1024 ** 3 ? 2 : 1)} GB`;
 const OFF = '__off__';
+const ENGINE = { litert: 'LiteRT-LM', openvino: 'OpenVINO' } as const;
 
 /** On the Admin page: the local AI's models, for the whole app (backend/app/llm/models_store.py).
- *  Any .litertlm file, uploaded or downloaded from a Hugging Face link, named after its file;
- *  then say which does what. No built-in list, nothing suggested. */
+ *  Any .litertlm file, uploaded or downloaded from a Hugging Face link, named after its file,
+ *  or an OpenVINO model from its Hugging Face page; then say which does what. No built-in
+ *  list, nothing suggested. */
 export function AiModelsCard() {
   const queryClient = useQueryClient();
   const models = useQuery({
@@ -44,6 +46,7 @@ export function AiModelsCard() {
   const taskName = (task: string) => data.tasks.find((t) => t.task === task)?.name ?? task;
   const failed = download.error ?? remove.error ?? choose.error ?? runsOn.error ?? upload.error;
   const adding = !!uploading || download.isPending || data.models.some((m) => m.busy);
+  const openvino = data.runtimes?.includes('openvino');
 
   return (
     <Card>
@@ -51,7 +54,9 @@ export function AiModelsCard() {
         <CardTitle>AI models</CardTitle>
         <CardDescription>
           The local AI runs these on this computer, for every account and profile. Add any LiteRT-LM model
-          (a <code>.litertlm</code> file): upload one you have, or paste its Hugging Face download link. Then
+          (a <code>.litertlm</code> file): upload one you have, or paste its Hugging Face download link.
+          {openvino && <> Or paste the Hugging Face page of a model made for OpenVINO (it has an <code>openvino_model.xml</code>):
+            on an Intel processor it answers several times faster.</>} Then
           choose below which features use it: a feature with no model stays off.
         </CardDescription>
       </CardHeader>
@@ -66,7 +71,8 @@ export function AiModelsCard() {
           <form className="flex min-w-0 flex-1 basis-80 gap-2"
             onSubmit={(e) => { e.preventDefault(); if (link.trim()) download.mutate(link.trim()); }}>
             <Input value={link} onChange={(e) => setLink(e.target.value)} className="h-8 text-xs"
-              placeholder="https://huggingface.co/…/resolve/…/model.litertlm" aria-label="Hugging Face download link" />
+              placeholder={openvino ? 'https://huggingface.co/…/resolve/…/model.litertlm, or a model’s page' : 'https://huggingface.co/…/resolve/…/model.litertlm'}
+              aria-label="Hugging Face link" />
             <Button size="sm" variant="outline" type="submit" disabled={!data.runtime || adding || !link.trim()}>
               <Download className="size-3.5" /> Download
             </Button>
@@ -98,9 +104,13 @@ export function AiModelsCard() {
                   <div className="flex items-center gap-1.5 font-medium">
                     {m.here && <CheckCircle2 className="size-3.5 text-emerald-700 dark:text-emerald-400" aria-label="Installed" />}
                     {m.name} {m.size > 0 && <span className="font-normal text-muted-foreground">{gb(m.size)}</span>}
+                    {m.engine && <span className="font-normal text-muted-foreground">· {ENGINE[m.engine]}</span>}
                   </div>
+                  {m.here && m.engine && data.runtimes && !data.runtimes.includes(m.engine) && (
+                    <div className="text-xs text-destructive">It needs {ENGINE[m.engine]}, which this copy of the app doesn’t have.</div>
+                  )}
                   {m.here && (
-                    <div className="break-all font-mono text-[11px] text-muted-foreground" title="SHA-256 of the file">
+                    <div className="break-all font-mono text-[11px] text-muted-foreground" title={m.engine === 'openvino' ? 'SHA-256 of its weights (openvino_model.bin)' : 'SHA-256 of the file'}>
                       SHA-256 {m.sha256 ?? '(working it out…)'}
                     </div>
                   )}

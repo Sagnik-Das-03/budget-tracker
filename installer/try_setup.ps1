@@ -48,6 +48,8 @@ Check 'the made-up transactions are there' ($before -match 'TXN-')
 Check 'the data is outside the program' ((Get-ChildItem "$data\data\profiles\*.db").Count -ge 2)
 & "$app\python\python.exe" -c 'import litert_lm'
 Check 'its Python can load the AI runtime' ($LASTEXITCODE -eq 0)
+& "$app\python\python.exe" -c 'import openvino_genai'
+Check 'its Python can load OpenVINO, the faster runtime' ($LASTEXITCODE -eq 0)
 Check 'the AI waits for a model, without one' (-not (Invoke-RestMethod "$url/api/llm/status" -WebSession $script:session).available)
 
 foreach ($i in 1..8) {  # keep it busy, as a slow computer would be

@@ -7,6 +7,7 @@ Windows only (requirements.txt): the phone and the Linux builds don't have it,
 and a model made for it then says so on the Admin page."""
 import importlib.util
 import json
+import logging
 import os
 import queue
 import threading
@@ -22,6 +23,7 @@ os.environ.setdefault("OPENVINO_TELEMETRY_OPTOUT", "1")
 # simulated phone's screen does). Whether it's here is known without loading it.
 openvino_genai: Any = None
 _FOUND = importlib.util.find_spec("openvino_genai") is not None
+logger = logging.getLogger(__name__)
 
 
 def here() -> bool:
@@ -40,16 +42,30 @@ def _piece(text: str) -> dict[str, Any]:
     return {"content": [{"type": "text", "text": text}]}
 
 
+def _can_guide(pipe) -> bool:
+    """Whether answers can be guided to a JSON shape: that needs the
+    tokenizer's word list, which some community uploads leave out. Tried
+    without it, OpenVINO fails, and that model then fails every question
+    after it: so it's found out here, before any."""
+    try:
+        return len(pipe.get_tokenizer().get_vocab()) > 0
+    except Exception:  # quiet: OpenVINO raises when the word list is empty; the caller logs it
+        return False
+
+
 class OpenVinoEngine:
     """One model, loaded once (a few seconds) and kept."""
 
     def __init__(self, folder: Path, backend: str):
         self.pipe = _load().LLMPipeline(str(folder), "GPU" if backend == "gpu" else "CPU")
+        self.guided = _can_guide(self.pipe)
+        if not self.guided:
+            logger.warning("This OpenVINO model's tokenizer has no word list: its JSON answers are asked for in words")
 
     def create_conversation(self, *, system_message: Optional[str] = None, max_output_tokens: int = 64,
                             **_) -> "_Conversation":
         """Thinking is turned off by the router's /no_think, as for LiteRT-LM."""
-        return _Conversation(self.pipe, system_message, max_output_tokens)
+        return _Conversation(self.pipe, self.guided, system_message, max_output_tokens)
 
     def close(self) -> None:
         self.pipe = None
@@ -58,8 +74,9 @@ class OpenVinoEngine:
 class _Conversation:
     """One question and its answer."""
 
-    def __init__(self, pipe, system_message: Optional[str], max_output_tokens: int):
-        self.pipe, self.system_message, self.max_output_tokens = pipe, system_message, max_output_tokens
+    def __init__(self, pipe, guided: bool, system_message: Optional[str], max_output_tokens: int):
+        self.pipe, self.guided = pipe, guided
+        self.system_message, self.max_output_tokens = system_message, max_output_tokens
 
     def _asked(self, prompt: str, json_schema: Optional[dict] = None):
         genai = _load()
@@ -70,7 +87,12 @@ class _Conversation:
         return genai.ChatHistory([*messages, {"role": "user", "content": prompt}]), config
 
     def send_message(self, prompt: str, response_format: Optional[dict] = None) -> dict[str, Any]:
-        """response_format: the JSON schema the answer must follow, if any."""
+        """response_format: the JSON schema the answer must follow, if any.
+        A model whose tokenizer can't guide to it is asked with the shape in
+        words instead (the router reads and mends the JSON it writes)."""
+        if response_format is not None and not self.guided:
+            prompt += f"\n\nAnswer with only a JSON object following this JSON schema:\n{json.dumps(response_format)}"
+            response_format = None
         return _piece(str(self.pipe.generate(*self._asked(prompt, response_format))))
 
     def send_message_stream(self, prompt: str) -> Iterator[dict[str, Any]]:

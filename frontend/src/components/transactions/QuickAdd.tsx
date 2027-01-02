@@ -54,7 +54,7 @@ export function QuickAdd({ rows }: { rows: NewRows }) {
       <Button variant="outline" disabled={quickAdd.isPending || !text.trim()} onClick={run}>
         {quickAdd.isPending ? 'Filling in…' : 'Fill in'}
       </Button>
-      {thinking && <ModelBadge task="query_parse" />}
+      {thinking && <ModelBadge task="quick_add" />}
       {quickAdd.isError && <span className="w-full text-sm text-destructive">{(quickAdd.error as Error).message}</span>}
       {!quickAdd.isPending && took !== null && (
         <span className="w-full text-xs text-muted-foreground">{thinking

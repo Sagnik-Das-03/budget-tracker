@@ -41,6 +41,9 @@ class Pipeline:
     def __init__(self, folder, device):
         self.folder, self.device = folder, device
 
+    def get_tokenizer(self):
+        return SimpleNamespace(get_vocab=lambda: {"petrol": 1, "rent": 2})
+
     def generate(self, history, config, streamer=None):
         Pipeline.asked.append((history, config))
         if streamer is None:
@@ -197,3 +200,53 @@ def test_a_download_cut_short_leaves_nothing(store, hugging_face, monkeypatch):
 def test_only_a_hugging_face_model_page_is_taken(store, url):
     with pytest.raises(models_store.ModelError):
         models_store.download(url)
+
+
+class NoVocabulary(Pipeline):
+    """A community upload whose tokenizer leaves out its word list: guided to
+    a JSON shape it fails, and then fails every question after (as the real one)."""
+    broken = False
+
+    def get_tokenizer(self):
+        def empty():
+            raise RuntimeError("Tokenizer vocab is empty.")
+        return SimpleNamespace(get_vocab=empty)
+
+    def generate(self, history, config, streamer=None):
+        if config.structured_output_config or NoVocabulary.broken:
+            NoVocabulary.broken = True
+            raise RuntimeError("Structured output requires the tokenizer to expose its full vocabulary")
+        Pipeline.asked.append((history, config))
+        return '```json\n{"category": "Fuel"}\n```'
+
+
+def test_a_model_that_cant_be_guided_to_json_is_asked_in_words(store, openvino):
+    openvino.LLMPipeline, NoVocabulary.broken = NoVocabulary, False
+    key = put(store)
+    models_store.choose("query_parse", key)
+    r = LLMRouter()
+    schema = {"type": "object", "properties": {"category": {"type": "string"}}}
+    for _ in range(2):
+        assert r.complete_json("query_parse", "petrol last month?", schema=schema) == {"category": "Fuel"}
+    assert not NoVocabulary.broken  # found out when it loaded: never guided
+    history, cfg = Pipeline.asked[-1]
+    assert cfg.structured_output_config is None and json.dumps(schema) in history[-1]["content"]
+    assert r.complete("query_parse", "how much?").startswith("```json")  # and plain questions still work
+
+
+@pytest.mark.parametrize("written, read", [
+    ('```json\n{"category": "Fuel"}\n```', {"category": "Fuel"}),
+    ('Sure! {"category": "Fuel"} is it.', {"category": "Fuel"}),
+    ('"category": "Fuel"', {"category": "Fuel"}),  # its field without the braces
+])
+def test_json_written_without_a_grammar_is_read(written, read, monkeypatch):
+    r = LLMRouter()
+    monkeypatch.setattr(r, "_raw_complete", lambda *a, **k: written)
+    assert r.complete_json("query_parse", "q", schema={"type": "object"}) == read
+
+
+def test_an_answer_that_isnt_an_object_says_so(monkeypatch):
+    r = LLMRouter()
+    monkeypatch.setattr(r, "_raw_complete", lambda *a, **k: '"category"')
+    with pytest.raises(ValueError, match="shape asked for"):
+        r.complete_json("query_parse", "q", schema={"type": "object"})

@@ -374,6 +374,21 @@ class LLMRouter:
             task, prompt, system_message=system_message, max_output_tokens=max_output_tokens,
             enable_thinking=False, json_schema=schema,
         )
+        # A model not guided by a grammar (an OpenVINO tokenizer that can't)
+        # may wrap the object in ```json fences or words: only the object counts.
+        start = text.find("{")
+        if start >= 0:
+            text = text[start:]
+        elif re.match(r'\s*"\w+"\s*:', text):  # its fields without the braces around them
+            text = "{" + text.strip().rstrip(",") + "}"
+        try:
+            found = json.JSONDecoder().raw_decode(text)[0]
+        except json.JSONDecodeError:
+            found = None
+        if isinstance(found, dict):
+            return found
+        if found is not None:
+            raise ValueError("The model didn't answer in the shape asked for. Choose another model on the Admin page.")
         try:
             return json.loads(text)
         except json.JSONDecodeError:

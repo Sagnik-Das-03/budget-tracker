@@ -158,3 +158,29 @@ def test_a_period_not_over_yet_says_so(spends):
     q.date_from, q.date_to = date.today().replace(day=1), date.today() + timedelta(days=1)
     q.compare_from, q.compare_to = asking._shift(q.date_from, q.date_to, back=True)
     assert " so far" in asking._lead(q, asking.compute(spends, q))
+
+
+@pytest.mark.parametrize("text, usable", [
+    ("You spent Rs 950 on food in December, Rs 200 more than November's Rs 750.", True),
+    ("The computed answer is Rs 950, against Rs 750 before.", False),
+    ("I'm doing well: I spent Rs 950 against Rs 750.", False),
+    ("You're doing fine with my budget: Rs 950 against Rs 750.", False),
+    ("Based on the figures given, Rs 950 against Rs 750.", False),
+    ("The user spent Rs 950 against Rs 750.", False),
+])
+def test_wording_that_is_not_an_answer_to_the_user_is_not_used(spends, text, usable):
+    q = read("food in December 2025 vs November 2025", session=spends)
+    assert asking._usable(text, q, asking.compute(spends, q)) is usable
+
+
+def test_which_shops_names_no_shop_or_category(spends):
+    """The real model read "which shops" as Shopping, and "shops" as a word to find."""
+    CategoryRepository(spends).add("Shopping")
+    spends.commit()
+    q = read("Which shops did I spend the most at in December 2025?", session=spends, categories=["Shopping"], keyword="shops")
+    assert (q.aggregation, q.categories, q.keyword) == ("by_shop", [], "")
+
+
+def test_nothing_found_is_said_plainly(spends):
+    q = read("food in March 2025", session=spends)
+    assert not asking._usable("You spent Rs 0 on food.", q, asking.compute(spends, q))

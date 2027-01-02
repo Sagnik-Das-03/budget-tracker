@@ -475,7 +475,7 @@ personal ledger where a wrong automatic merge is worse than a manual click,
 but real latency and manual effort compared to a proper OT/CRDT sync engine.
 
 **Local LLM features have a real quality ceiling.** The small models the
-admin adds (`.litertlm` files run by LiteRT-LM) are nowhere near a frontier cloud model - the
+admin adds (`.litertlm` files run by LiteRT-LM, or OpenVINO models on Windows) are nowhere near a frontier cloud model - the
 extraction step in "Ask your budget" can misparse an oddly-phrased question,
 and there's no way to point it at a larger model without a much beefier
 machine. The tradeoff is deliberate: zero API keys, zero cloud calls, zero

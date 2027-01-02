@@ -6,7 +6,7 @@ import type {
   SignedInDevice,
   BackupStatus,
   Debt,
-  Account, AccountInfo, PageVisit, Timings, BalanceRecorded, BalancesView, AccountViewData, AppUser, AskResponse, AskStep, Budget, BudgetList, Envelopes, BudgetAlert, BudgetVsActual, Category, CategoryDrilldownNode,
+  Account, AccountInfo, PageVisit, Timings, BalanceRecorded, BalancesView, AccountViewData, AppUser, AskJob, AskResponse, AskStep, Budget, BudgetList, Envelopes, BudgetAlert, BudgetVsActual, Category, CategoryDrilldownNode,
   BudgetSuggestion, EnvelopeSet, EnvelopeSetPreview, EnvelopeSetSource, CategoryGroup, Feature, Forecast, KpiDefinition, SpendingDays, KpiFormat, KpiPreview, KpiValue, Merchant, RecurringList, KpiVariable,
   CloseResult, WifiSharing, CategoryTotal, CategoryTrend, CategoryVolatility, ChartPalette, ChatMessage, ChatThread, ConflictRow, CurrencySetting,
   AiModels, EssentialSplit, FrequentEntry, Highlights, ImportCommitResult, ImportDraft, ImportPreviewResult, ImportRowIn, Insight, LlmStatus,
@@ -261,7 +261,7 @@ export const api = {
   aiModels: () => request<AiModels>('/api/llm/models'),
   timings: (days: number) => request<Timings>(`/api/timings?days=${days}`),
   report: (version: string) => request<{ body: string; url: string; repo: string }>(`/api/report?version=${encodeURIComponent(version)}`),
-  /** A Hugging Face download link to a .litertlm file. */
+  /** A Hugging Face download link to a .litertlm file, or an OpenVINO model's page. */
   downloadModel: (url: string) => request<AiModels>('/api/llm/models/download', { method: 'POST', body: JSON.stringify({ url }) }),
   removeModel: (key: string) => request<AiModels>(`/api/llm/models/${key}`, { method: 'DELETE' }),
   // Processor or graphics chip for one model: it starts there first, or the choice goes back with why.
@@ -302,36 +302,17 @@ export const api = {
       method: 'POST', body: JSON.stringify({ question, thread_id: threadId ?? null }),
     }),
   /** Ask, step by step as the answer is worked out (see AskStep); resolves with the last step. */
-  askStream: async (question: string, threadId: number | null, onStep: (step: AskStep) => void): Promise<AskResponse> => {
-    let res: Response;
-    try {
-      res = await fetch('/api/llm/ask/stream', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question, thread_id: threadId }),
-      });
-    } catch {
-      throw new ApiError(NOT_ANSWERING, 0);
-    }
-    if (!res.ok) throw new ApiError(errorMessage(res.status, await res.text()), res.status);
-    const reader = res.body?.getReader();
-    if (!reader) throw new Error('Streaming responses are not supported in this browser');
-    const decoder = new TextDecoder();
-    let buffer = '';
-    for (;;) {
-      const { done, value } = await reader.read();
-      buffer += decoder.decode(value, { stream: !done });
-      let newlineAt: number;
-      while ((newlineAt = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, newlineAt).trim();
-        buffer = buffer.slice(newlineAt + 1);
-        if (!line) continue;
-        const step = JSON.parse(line) as AskStep;
-        if (step.step === 'done') return step;
-        onStep(step);
-      }
-      if (done) throw new Error('The answer stopped before it was finished.');
-    }
-  },
+  /** Ask, as it goes: it runs as a job on the server, named in the first step. */
+  askStream: (question: string, threadId: number | null, onStep: (step: AskStep) => void): Promise<AskResponse> =>
+    readAsk(fetch('/api/llm/ask/stream', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question, thread_id: threadId }),
+    }), onStep),
+  /** Questions of this profile still being answered (a page opened again picks them up). */
+  askJobs: () => request<AskJob[]>('/api/llm/ask/jobs'),
+  /** One of them, from its first step, as it goes. */
+  followAsk: (jobId: string, onStep: (step: AskStep) => void): Promise<AskResponse> =>
+    readAsk(fetch(`/api/llm/ask/jobs/${jobId}`), onStep),
   chatThreads: () => request<ChatThread[]>('/api/llm/chat/threads'),
   createChatThread: () => request<ChatThread>('/api/llm/chat/threads', { method: 'POST' }),
   chatMessages: (threadId: number) => request<ChatMessage[]>(`/api/llm/chat/threads/${threadId}/messages`),
@@ -756,3 +737,32 @@ export const api = {
 
   syncLogs: (limit = 500) => request<SyncLogEntry[]>(`/api/sync/logs?limit=${limit}`),
 };
+
+/** Ask's steps, one JSON object a line, until the answer. */
+async function readAsk(sent: Promise<Response>, onStep: (step: AskStep) => void): Promise<AskResponse> {
+  let res: Response;
+  try {
+    res = await sent;
+  } catch {
+    throw new ApiError(NOT_ANSWERING, 0);
+  }
+  if (!res.ok) throw new ApiError(errorMessage(res.status, await res.text()), res.status);
+  const reader = res.body?.getReader();
+  if (!reader) throw new Error('Streaming responses are not supported in this browser');
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    buffer += decoder.decode(value, { stream: !done });
+    let newlineAt: number;
+    while ((newlineAt = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, newlineAt).trim();
+      buffer = buffer.slice(newlineAt + 1);
+      if (!line) continue;
+      const step = JSON.parse(line) as AskStep;
+      if (step.step === 'done') return step;
+      onStep(step);
+    }
+    if (done) throw new Error('The answer stopped before it was finished.');
+  }
+}

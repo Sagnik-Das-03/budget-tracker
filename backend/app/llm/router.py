@@ -6,7 +6,9 @@ from typing import Any, Iterator, Optional
 
 from app.core import ai_writes, concurrency, timings
 from app.llm import models_store
-from app.llm.config import EAGER_TASKS, TASKS, ModelCantLoad, model_path
+from app.llm import openvino_engine
+from app.llm.config import EAGER_TASKS, TASKS, ModelCantLoad, engine_of, model_path
+from app.llm.openvino_engine import OpenVinoEngine
 
 logger = logging.getLogger("budget_tracker.llm")
 
@@ -29,6 +31,16 @@ except Exception as exc:  # pragma: no cover - missing package, or Python < 3.10
 
 # The screen's words for it: the reason itself is in the log.
 AI_RUNTIME_MISSING = "The AI runtime (LiteRT-LM) couldn't load on this computer. The details are in the app's log."
+RUNTIME_NAMES = {"litert": "LiteRT-LM", "openvino": "OpenVINO"}
+
+
+def runtime_here(kind: str) -> bool:
+    """The runtime a kind of model needs is installed (openvino: Windows only)."""
+    return openvino_engine.here() if kind == "openvino" else litert_lm is not None
+
+
+def runtimes() -> list[str]:
+    return [kind for kind in RUNTIME_NAMES if runtime_here(kind)]
 
 
 class LLMRouter:
@@ -57,8 +69,9 @@ class LLMRouter:
         self._locks: dict[int, threading.Lock] = {}
 
     def ready(self, task: str) -> bool:
-        """The features needing this task are on: the runtime, and a model set for it."""
-        return litert_lm is not None and self.model_for(task) is not None
+        """The features needing this task are on: a model set for it, and its runtime."""
+        model_key = self.model_for(task)
+        return model_key is not None and runtime_here(engine_of(model_path(model_key)))
 
     @property
     def available(self) -> bool:
@@ -66,10 +79,14 @@ class LLMRouter:
         return any(self.ready(task) for task in TASKS)
 
     def reason(self, task: Optional[str] = None) -> Optional[str]:
-        if litert_lm is None:
+        if not runtimes():
             return AI_RUNTIME_MISSING
         if (self.ready(task) if task else self.available):
             return None
+        model_key = self.model_for(task) if task else None
+        if model_key:
+            name = RUNTIME_NAMES[engine_of(model_path(model_key))]
+            return f"This model needs {name}, which this copy of the app doesn't have. Choose another model on the Admin page."
         return "No AI model is set for this yet: add one on the Admin page and choose it for this feature."
 
     def model_for(self, task: str) -> Optional[str]:
@@ -92,6 +109,8 @@ class LLMRouter:
         return self._engine_backend.get(model_key)
 
     def _create_engine(self, path, backend: str):
+        if engine_of(path) == "openvino":
+            return OpenVinoEngine(path.parent, backend)
         native_backend = litert_lm.Backend.GPU() if backend == "gpu" else litert_lm.Backend.CPU()
         return litert_lm.Engine(str(path), backend=native_backend)
 
@@ -138,7 +157,7 @@ class LLMRouter:
         """Before a model is chosen for a task: start it as the app will run it.
         None when it starts (it stays loaded, so its first use is quick), else
         why not, for the screen. Nothing to check without the runtime."""
-        if litert_lm is None:
+        if not runtime_here(engine_of(model_path(model_key))):
             return None
         try:
             self._engine_for_model(model_key)
@@ -190,7 +209,7 @@ class LLMRouter:
             conversation = engine.create_conversation(
                 system_message=system_message,
                 max_output_tokens=max_output_tokens,
-                thinking_config=litert_lm.ThinkingConfig(enable_thinking=enable_thinking),
+                thinking_config=_thinking(engine, enable_thinking),
                 constrained_decoding_config=constrained_decoding_config,
             )
             try:
@@ -215,7 +234,7 @@ class LLMRouter:
 
     def _raw_complete(
         self, task: str, prompt: str, *, system_message: Optional[str], max_output_tokens: int,
-        enable_thinking: bool, response_format=None,
+        enable_thinking: bool, json_schema: Optional[dict[str, Any]] = None,
     ) -> str:
         if not self.ready(task):
             raise RuntimeError(f"LLM features unavailable: {self.reason(task)}")
@@ -234,15 +253,10 @@ class LLMRouter:
             # callers don't need to know this is model-specific.
             system_message = f"{system_message}\n/no_think" if system_message else "/no_think"
 
-        constrained_decoding_config = None
-        if response_format is not None:
-            constrained_decoding_config = litert_lm.ConstrainedDecodingConfig(
-                enable=True, provider=litert_lm.LiteRtLmConstraintProviderType.LL_GUIDANCE,
-            )
-
         # Speed and errors on the Admin page: per feature and model.
         with timings.timed("ai", f"{task} · {model_key}"):
             engine = self._engine_for_model(model_key)
+            constrained_decoding_config, response_format = _json_format(engine, json_schema)
             try:
                 response = self._send(
                     model_key, engine, prompt, system_message=system_message, max_output_tokens=max_output_tokens,
@@ -315,11 +329,10 @@ class LLMRouter:
             prompt = f"{folded_system}\n\n{prompt}"
         with self._lock:
             lock = self._locks.setdefault(id(engine), threading.Lock())
-        assert litert_lm is not None  # ready() said so
         with lock:
             conversation = engine.create_conversation(
                 system_message=system_message, max_output_tokens=max_output_tokens,
-                thinking_config=litert_lm.ThinkingConfig(enable_thinking=False),
+                thinking_config=_thinking(engine, False),
             )
             try:
                 shown, held = False, ""
@@ -359,7 +372,7 @@ class LLMRouter:
         parseable JSON on its own."""
         text = self._raw_complete(
             task, prompt, system_message=system_message, max_output_tokens=max_output_tokens,
-            enable_thinking=False, response_format=litert_lm.ResponseFormat.json(schema),
+            enable_thinking=False, json_schema=schema,
         )
         try:
             return json.loads(text)
@@ -381,6 +394,25 @@ class LLMRouter:
                 logger.exception("Error closing LLM engine")
         self._engines.clear()
 
+
+
+def _thinking(engine, enable: bool):
+    """LiteRT-LM's thinking setting; OpenVINO takes the router's /no_think alone."""
+    if isinstance(engine, OpenVinoEngine) or litert_lm is None:
+        return None
+    return litert_lm.ThinkingConfig(enable_thinking=enable)
+
+
+def _json_format(engine, schema: Optional[dict[str, Any]]) -> tuple[Any, Any]:
+    """(constrained decoding, response format) for an answer in JSON following
+    the schema, as each runtime takes it; (None, None) for plain words."""
+    if schema is None:
+        return None, None
+    if isinstance(engine, OpenVinoEngine):
+        return None, schema
+    assert litert_lm is not None  # ready() said so
+    return (litert_lm.ConstrainedDecodingConfig(enable=True, provider=litert_lm.LiteRtLmConstraintProviderType.LL_GUIDANCE),
+            litert_lm.ResponseFormat.json(schema))
 
 
 def _close_json(text: str) -> Optional[str]:

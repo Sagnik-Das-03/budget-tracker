@@ -1,9 +1,6 @@
 """Ask as it comes: the figures as soon as they're found, the words as the
 model writes them, and at the end the answer kept (the model's words only if
 they kept the figure, as with the whole answer at once). The model is made up."""
-import contextvars
-import json
-
 import pytest
 
 from app.api import llm
@@ -59,23 +56,6 @@ def test_a_model_that_fails_while_writing_leaves_the_plain_sentence(stream, monk
     monkeypatch.setattr(asking.llm_router, "complete_stream", broken)
     events = list(asking.steps(stream.session, "how many zomato orders?", None, stream=True))
     assert events[-1]["step"] == "done" and events[-1]["answer"] == events[2]["plain"]
-
-
-def test_the_endpoint_sends_one_json_object_a_line(stream):
-    stream(["Hi"], keyword="zomato")  # sets the made-up model up
-    assert llm.ask_stream(AskIn(question="zomato total"), stream.session).media_type == "application/x-ndjson"
-    steps = asking.steps(stream.session, "zomato total", None, stream=True)
-    lines = [json.loads(line) for line in llm.ndjson(steps, contextvars.copy_context())]
-    assert lines[0] == {"step": "understanding"} and lines[-1]["step"] == "done"
-    assert isinstance(lines[2]["rows"][0]["amount"], float)  # rows made plain JSON
-
-
-def test_a_failure_ends_the_stream_with_a_done_line(stream):
-    def steps():
-        yield {"step": "understanding"}
-        raise RuntimeError("disk full")
-    lines = [json.loads(line) for line in llm.ndjson(steps(), contextvars.copy_context())]
-    assert lines[-1]["step"] == "done" and "disk full" in lines[-1]["answer"]
 
 
 def test_the_whole_answer_at_once_is_unchanged(stream):

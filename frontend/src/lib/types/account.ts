@@ -16,11 +16,15 @@ export interface AiModel {
   busy: 'download' | 'upload' | null;
   done: number;
   error: string | null;
+  /** What runs it: a .litertlm file, or an OpenVINO model (a folder; Windows only). */
+  engine?: 'litert' | 'openvino';
 }
 
 export interface AiModels {
   /** The AI runtime is installed: without it, no model can run. */
   runtime: boolean;
+  /** The runtimes this copy has: OpenVINO is in the Windows app only. */
+  runtimes?: ('litert' | 'openvino')[];
   models: AiModel[];
   /** chosen null: no model set, so the task's features are off. */
   /** same_as: a task that uses that one's model until it has its own (AI training uses Ask's). */

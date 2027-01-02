@@ -5,7 +5,7 @@ throwaway copy with made-up data, never from the app you use.
     python scripts/screenshots.py <out folder> --compare <git ref>
     add --phone for a phone's width (390 px), --dark for dark mode,
     --a11y to also check each page for accessibility problems (axe-core),
-    --ai-model=<a .litertlm file> to give the copy that model for Ask: the chat
+    --ai-model=<a .litertlm file or an OpenVINO model folder> to give the copy that model for Ask: the chat
     page then shows a real answer (none is built in: you name the file)
 
 Needs Playwright (backend/requirements-dev.txt) and Chrome. Pages: dashboard,
@@ -422,12 +422,16 @@ def throwaway(server_python: Path, app: Path = ROOT, platform: str | None = None
     env = clean_env(home, PORT) | ({"FEATURES_PLATFORM": platform} if platform else {})
     key = None
     if ai_model is not None:
-        if not ai_model.is_file() or ai_model.suffix != ".litertlm":
-            raise Refused(f"Not a .litertlm model file: {ai_model}")
+        openvino = ai_model.is_dir() and (ai_model / "openvino_model.xml").is_file()
+        if not openvino and (not ai_model.is_file() or ai_model.suffix != ".litertlm"):
+            raise Refused(f"Not a .litertlm model file or an OpenVINO model folder: {ai_model}")
         key = _model_key(ai_model.name)
         folder = home / "models" / key
-        folder.mkdir(parents=True)
-        shutil.copy2(ai_model, folder / ai_model.name)  # a copy: nothing here can touch the file named
+        if openvino:  # a copy too
+            shutil.copytree(ai_model, folder)
+        else:
+            folder.mkdir(parents=True)
+            shutil.copy2(ai_model, folder / ai_model.name)  # a copy: nothing here can touch the file named
         env["LITE_LLM_MODELS_DIR"] = str(home / "models")
     server = subprocess.Popen([str(server_python), "-m", "app"], cwd=app / "backend", env=env,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

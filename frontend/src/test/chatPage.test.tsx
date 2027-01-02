@@ -18,6 +18,8 @@ const server = vi.hoisted(() => ({
   finish: null as unknown as (r: AskResponse) => void,
   asked: [] as [string, number | null][],
   deleteFails: false,
+  jobs: [] as { job_id: string; question: string; thread_id: number | null; done: boolean; seconds: number }[],
+  followed: [] as string[],
   chart: null as EChartsOption | null,
 }));
 vi.mock('@/lib/echarts', () => ({ default: ({ option }: { option: EChartsOption }) => { server.chart = option; return null; } }));
@@ -36,6 +38,12 @@ vi.mock('../lib/api', () => {
     },
     askStream: (q: string, threadId: number | null, onStep: (s: AskStep) => void) => new Promise((ok) => {
       server.asked.push([q, threadId]);
+      server.step = onStep;
+      server.finish = ok;
+    }),
+    askJobs: async () => server.jobs,
+    followAsk: (jobId: string, onStep: (s: AskStep) => void) => new Promise((ok) => {
+      server.followed.push(jobId);
       server.step = onStep;
       server.finish = ok;
     }),
@@ -92,6 +100,8 @@ beforeEach(() => {
   server.messages = {};
   server.asked = [];
   server.deleteFails = false;
+  server.jobs = [];
+  server.followed = [];
   server.chart = null;
 });
 afterEach(cleanup);
@@ -119,6 +129,28 @@ describe('the Ask page', () => {
     // Next questions that fit: not "last month" again, it was about last month.
     expect(screen.queryByRole('button', { name: 'And last month?' })).toBeNull();
     expect(screen.getByRole('button', { name: 'By category' })).toBeTruthy();
+  });
+
+  it('picks up a question still being answered after the page is reloaded', async () => {
+    server.jobs = [{ job_id: 'j1', question: 'food last month', thread_id: 1, done: false, seconds: 20.6 }];
+    const client = open('/chat/1');
+    expect(await screen.findByText(/Understanding your question…/)).toBeTruthy();
+    expect(screen.getByText(/20 s so far/)).toBeTruthy();  // counting on from how long it had been going
+    expect(server.followed).toEqual(['j1']);
+    expect(server.asked).toEqual([]);  // not asked again
+    act(() => server.step({ step: 'found', seconds: 0.1, ...found }));
+    expect(await screen.findByText(found.plain)).toBeTruthy();
+    await act(async () => server.finish(doneFor(1, 11)));
+    expect((client.getQueryData(['chatMessages', 1]) as ChatMessage[]).map((m) => m.id)).toEqual([11]);
+  });
+
+  it('picks up a new chat\'s question in the new chat open, then gives it its address', async () => {
+    server.jobs = [{ job_id: 'j2', question: 'food last month', thread_id: null, done: false, seconds: 3 }];
+    open('/chat');
+    expect(await screen.findByText(/Understanding your question…/)).toBeTruthy();
+    server.threads = [...server.threads, { id: 3, title: 'food last month', updated_at: '' }];
+    await act(async () => server.finish(doneFor(3, 31)));
+    await vi.waitFor(() => expect(where).toBe('/chat/3'));
   });
 
   it('keeps an answer in the chat it was asked in when another chat is opened meanwhile', async () => {

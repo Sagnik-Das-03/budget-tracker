@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 import { api } from './api';
 import type { AskCard, AskFound, AskResponse, AskStep } from './types';
 import { AskChatContext, type AskChat, type Landed, type Pending, type StoredMessage } from './useAskChat';
@@ -56,17 +57,39 @@ export function AskChatProvider({ children, enabled }: { children: ReactNode; en
   const [pending, setPending] = useState<Pending | null>(null);
   const [landed, setLanded] = useState<Landed | null>(null);
   const [draftErrors, setDraftErrors] = useState<Record<string, StoredMessage[]>>({});
-  const elapsed = useElapsedSeconds(pending !== null);
+  const elapsed = useElapsedSeconds(pending !== null, Math.floor(pending?.since ?? 0));
 
   function keep(threadId: number, message: StoredMessage) {
     queryClient.setQueryData(['chatMessages', threadId], (old: StoredMessage[] | undefined) => [...(old ?? []), message]);
   }
 
-  async function ask(question: string, threadId: number | null, draft: string | null) {
-    if (pending) return;
-    setPending({ threadId, draft, question, step: 'understanding', text: '', seconds: {} });
+  // A question asked before the page was reloaded (or in another window) is
+  // still being answered on the server: show it going on, here. One asked in
+  // a new chat shows in the page open now (Chat's `draft`: its location key).
+  const openPage = useLocation().key;
+  const lookedForJobs = useRef(false);
+  useEffect(() => {
+    if (!enabled || lookedForJobs.current) return;
+    lookedForJobs.current = true;
+    api.askJobs().then((jobs) => {
+      const job = jobs?.[0];
+      if (job) run(job.question, job.thread_id, job.thread_id === null ? openPage : null, (onStep) => api.followAsk(job.job_id, onStep), job.seconds);
+    }).catch(() => undefined);  // nothing to pick up
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled]);
+
+  const busy = useRef(false);
+  function ask(question: string, threadId: number | null, draft: string | null) {
+    run(question, threadId, draft, (onStep) => api.askStream(question, threadId, onStep));
+  }
+
+  async function run(question: string, threadId: number | null, draft: string | null,
+                     answer: (onStep: (step: AskStep) => void) => Promise<AskResponse>, since = 0) {
+    if (busy.current) return;
+    busy.current = true;
+    setPending({ threadId, draft, question, step: 'understanding', text: '', seconds: {}, since });
     try {
-      const res = await api.askStream(question, threadId, (step) => setPending((p) => p && advance(p, step)));
+      const res = await answer((step) => setPending((p) => p && advance(p, step)));
       const message: StoredMessage = {
         id: res.message_id ?? Date.now(), question, answer: res.answer, duration_sec: res.duration_sec,
         feedback: null, created_at: new Date().toISOString(), rows: res.rows,
@@ -90,6 +113,7 @@ export function AskChatProvider({ children, enabled }: { children: ReactNode; en
       if (threadId !== null) keep(threadId, failed);
       else if (draft) setDraftErrors((all) => ({ ...all, [draft]: [...(all[draft] ?? []), failed] }));
     } finally {
+      busy.current = false;
       setPending(null);
     }
   }

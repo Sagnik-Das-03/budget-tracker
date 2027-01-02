@@ -53,7 +53,8 @@ export function Transactions() {
   const [showAddForm, setShowAddForm] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [renaming, setRenaming] = useState(false);
-  const newRows = useNewRows();
+  const categories = useQuery({ queryKey: ['categories'], queryFn: api.listCategories });
+  const newRows = useNewRows(categories.data?.find((c) => c.is_income)?.name);
   const [page, setPage] = useState(1);
   // New filters: back to page 1, nothing selected (set while rendering, not after).
   const [filtersShown, setFiltersShown] = useState(f.applied);
@@ -102,7 +103,6 @@ export function Transactions() {
   // unaffected either way).
   const [editsLocked, setEditsLocked] = useLocalStorage('budget_tracker.transactionsEditsLocked', false);
 
-  const categories = useQuery({ queryKey: ['categories'], queryFn: api.listCategories });
   const accounts = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts });
   // Shown as the placeholder of a blank Account field - that's where the row goes.
   const defaultAccountName = accounts.data?.find((a) => a.is_default)?.name;

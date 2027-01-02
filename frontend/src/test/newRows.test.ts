@@ -23,6 +23,20 @@ function rows() {
 }
 
 describe('rows typed in on the Transactions page', () => {
+  it('makes a row money coming in once it is in the income category, however it got there', () => {
+    const r = renderHook(() => useNewRows('Salary')).result;
+    const id = r.current.rows[0].id;
+    act(() => r.current.update(id, { description: 'PF Installment 1', category: 'Salary' }));
+    expect(r.current.rows[0].transaction_type).toBe('Income');
+    act(() => r.current.update(id, { category: 'Food' }));
+    act(() => r.current.update(id, { transaction_type: 'Expense' }));
+    expect(r.current.rows[0].transaction_type).toBe('Expense');  // another category: as picked
+    act(() => r.current.add());
+    const next = r.current.rows[1].id;
+    act(() => r.current.categoryFound(next, 'Salary'));  // the model's guess, from the words only
+    expect(r.current.rows[1]).toMatchObject({ category: '', transaction_type: 'Expense' });  // not taken
+  });
+
   it('only counts a row with a description, a category and an amount above 0', () => {
     const r = rows();
     const id = r.current.rows[0].id;

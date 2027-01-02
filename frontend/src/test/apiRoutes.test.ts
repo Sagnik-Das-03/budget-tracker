@@ -34,10 +34,10 @@ async function callsOf(name: string, fn: (...a: unknown[]) => unknown): Promise<
   for (const args of [Array(fn.length).fill(ARG), Array(fn.length).fill([]), Array(fn.length).fill({})]) {
     try {
       await fn(...args);
-      if (sent.length) break;
     } catch {
-      // a placeholder this call can't take: try the next kind
+      // a placeholder this call can't take, or a reply it can't read (a stream): sent or not
     }
+    if (sent.length) break;  // its route is known, whatever the placeholder reply did
   }
   vi.unstubAllGlobals();
   if (!sent.length) throw new Error(`${name} sent nothing with placeholder values`);

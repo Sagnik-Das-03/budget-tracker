@@ -7,7 +7,7 @@ import pytest
 
 from app.api import transactions as tx_api
 from app.core import db
-from app.models import SyncStatus
+from app.models import SyncStatus, Transaction
 from app.repositories.transactions import TransactionRepository
 from app.sync import scheduler
 from tests.test_api_wiring import PROFILE, call, home  # noqa: F401  (fixture)
@@ -115,3 +115,40 @@ def test_a_split_that_does_not_add_up_is_refused_with_its_reason(home):  # noqa:
     status, body = api("POST", f"/{tid}/split", {"parts": [{"category": "Food-Order", "amount": 60}, {"category": "Shopping", "amount": 30}]})
     assert (status, body) == (400, {"detail": "The parts add up to 90.00, not 100.00."})
     assert api("POST", "/TXN-NOPE/unsplit") == (404, {"detail": "This isn't part of a split."})
+
+
+def test_money_going_out_is_never_filed_under_income(home):  # noqa: F811
+    """It would count as spending while reading as income (a "PF Installment"
+    under Income, counted in Expenses). Added, added together or changed."""
+    before = _count()
+    status, body = api("POST", "", {**ROW, "category": "Income"})
+    assert status == 422 and "choose Income as the type" in body["detail"]
+    status, _ = api("POST", "/bulk", {"transactions": [ROW, {**ROW, "category": "Income"}]})
+    assert status == 422
+    tid = _new()
+    status, _ = api("PUT", f"/{tid}", {**ROW, "category": "Income"})
+    assert status == 422
+    assert _count() == before + 1  # nothing of the refused ones kept
+    with db.session_for(f"{PROFILE}.db") as s:
+        assert TransactionRepository(s).get_by_transaction_id(tid).category.name == "Food-Order"
+    assert _new(category="Income", transaction_type="Income")
+    assert _new(category="Food-Order", transaction_type="Income")  # a refund: fine
+
+
+def _count() -> int:
+    with db.session_for(f"{PROFILE}.db") as s:
+        return s.query(Transaction).filter(Transaction.deleted_at.is_(None)).count()
+
+
+def test_a_row_put_back_from_a_saved_copy_stays_as_it_was(home):  # noqa: F811
+    """A restore or the Sheet's copy in a conflict: what was there before the check keeps coming back."""
+    from app.repositories.accounts import AccountRepository
+    from app.repositories.categories import CategoryRepository
+    from app.repositories.transactions import NotIncome
+    with db.session_for(f"{PROFILE}.db") as s:
+        income, account = CategoryRepository(s).add("Income"), AccountRepository(s).resolve(None)
+        kept = dict(date=datetime(2026, 12, 20).date(), description="Old", amount=5, transaction_type="Expense",
+                    category=income, account=account)
+        with pytest.raises(NotIncome):
+            TransactionRepository(s).create(**kept)
+        assert TransactionRepository(s).create(**kept, as_it_was=True).category.name == "Income"

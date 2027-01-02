@@ -47,6 +47,11 @@ GROUPED = ("breakdown", "by_month", "by_shop")
 WORDS_ONLY = ("compare", "share", "budget", "goal", "bills")
 # The app's own figures, from what the dashboard shows: no Query of rows.
 FIGURES = ("budget", "goal", "bills")
+# Answers of several figures that go together: the plain sentence says them
+# exactly, and the model's wording is not asked for. The small model swapped
+# two of them ("spent 9,330 of 19,000, leaving 9,670" for spent 9,670), which
+# looking for the figure in its words can't catch.
+PLAIN_ONLY = ("compare", "share", *FIGURES)
 BILL_DAYS = 7  # "what bills are due?": the week ahead, as the dashboard shows
 GROUPS_SHOWN = 8
 BIGGEST_SHOWN = 5
@@ -242,6 +247,9 @@ def steps(session: Session, question: str, thread_id: Optional[int], *, stream: 
         search=_search(query, result),
     )
     yield {"step": "found", **found, "seconds": round(time.monotonic() - step_started, 1)}
+    if query.aggregation in PLAIN_ONLY:
+        yield done(plain, query.as_json(), **found)
+        return
 
     yield {"step": "writing"}
     if stream:
@@ -255,7 +263,7 @@ def steps(session: Session, question: str, thread_id: Optional[int], *, stream: 
             logger.warning("Phrasing the answer failed: a plain sentence instead", exc_info=True)
             written = ""
         written = written.strip()
-        text = written if written and _keeps_the_figure(written, query, result) else plain
+        text = written if _usable(written, query, result) else plain
     else:
         text = phrase(session, question, query, result)
     yield done(text, query.as_json(), **found)
@@ -773,14 +781,16 @@ def _whole_word(query: Query) -> str:
 
 def phrase(session: Session, question: str, query: Query, result: Result) -> str:
     """The model's wording if it kept the figure, else a plain sentence."""
+    cur = currency.get(session).in_text
+    if query.aggregation in PLAIN_ONLY:
+        return _plain_sentence(query, result, cur)
     prompt, system_message = _phrase_prompt(session, question, query, result)
     try:
         text = llm_router.complete("summarize", prompt, system_message=system_message, max_output_tokens=130).strip()
     except Exception:
         logger.warning("Phrasing the answer failed: a plain sentence instead", exc_info=True)
         text = ""
-    cur = currency.get(session).in_text
-    return text if text and _keeps_the_figure(text, query, result) else _plain_sentence(query, result, cur)
+    return text if _usable(text, query, result) else _plain_sentence(query, result, cur)
 
 
 def _phrase_prompt(session: Session, question: str, query: Query, result: Result) -> tuple[str, str]:
@@ -905,6 +915,19 @@ def _context_line(session: Session, query: Query, result: Result, cur: str) -> s
         if top:
             text += f"\nTop expense categories this period (only ones you may name):\n{_category_lines(top, cur)}\n"
     return text
+
+
+# Wording that isn't an answer to the user: the prompt's own labels ("The
+# computed answer is..."), or the user's words as if the model were them ("I'm
+# doing well with my budget"). Both seen from the real small model.
+_NOT_AN_ANSWER = re.compile(r"\bcomputed\b|\b(?:the\s+)?(?:data|figures?|numbers?)\s+(?:given|provided|above)\b"
+                            r"|^\W*(?:i|i'm|i've|my)\b|\b(?:i|i'm|i've|i\s+am|i\s+have)\s+(?:spent|saved|spend|received|earned|doing|paid|had|got)\b"
+                            r"|\bmy\s+(?:budgets?|spending|savings?|income|goal|bills?)\b", re.IGNORECASE)
+
+
+def _usable(text: str, query: Query, result: Result) -> bool:
+    """The model's wording, if it kept the figure and speaks to the user."""
+    return bool(text) and not _NOT_AN_ANSWER.search(text) and _keeps_the_figure(text, query, result)
 
 
 def _keeps_the_figure(text: str, query: Query, result: Result) -> bool:

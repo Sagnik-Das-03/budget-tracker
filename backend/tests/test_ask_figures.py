@@ -117,3 +117,18 @@ def test_the_whole_answer_gives_the_budget(budgets, monkeypatch):
     done = list(asking.steps(budgets, "how am I doing on my budgets in December 2025", None, stream=False))[-1]
     assert (done["aggregation"], done["amount"]) == ("budget", 9950)  # every budget: the model's Rent came from nowhere
     assert done["lead"] == "92% of your budgets in December 2025, 1 over"
+
+
+def test_several_figures_are_said_plainly_without_the_model(budgets, monkeypatch):
+    """The real model swapped spent and left; these answers never ask it to word them."""
+    monkeypatch.setattr(LLMRouter, "ready", lambda self, task: True)
+    monkeypatch.setattr(asking.llm_router, "complete_json", lambda task, prompt, **_: dict(NOTHING))
+
+    def swapped(*a, **k):
+        raise AssertionError("the model was asked to word it")
+    monkeypatch.setattr(asking.llm_router, "complete", swapped)
+    monkeypatch.setattr(asking.llm_router, "complete_stream", swapped)
+    for stream in (False, True):
+        steps = list(asking.steps(budgets, "how am I doing on my budgets in December 2025", None, stream=stream))
+        assert "writing" not in [s["step"] for s in steps]
+        assert steps[-1]["answer"].startswith("You spent Rs 9,950 of Rs 10,800 budgeted")

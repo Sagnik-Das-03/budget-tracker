@@ -42,8 +42,11 @@ OPENVINO_PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,118}\.(?:xml|bin|json|t
 TASK_NAMES = {
     "autocomplete": "Suggestions while you type",
     "categorize": "Choosing categories",
-    "query_parse": "Ask, AI search and Quick add",
-    "summarize": "Ask's answers and AI Explain",
+    "query_parse": "Ask: reading the question",
+    "search": "AI search",
+    "quick_add": "Quick add's category",
+    "summarize": "Ask's answers",
+    "explain": "AI Explain",
     "train": "AI training",
 }
 

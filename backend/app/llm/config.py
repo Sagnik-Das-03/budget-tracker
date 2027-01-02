@@ -5,11 +5,12 @@ from app.core.config import settings
 # The AI's tasks. Which model does each is only what the admin sets on the
 # Admin page (models_store.py): there is no built-in list of models and no
 # suggestion. A task with no model set has its features off.
-TASKS = ("autocomplete", "categorize", "query_parse", "summarize", "train")
+TASKS = ("autocomplete", "categorize", "query_parse", "search", "quick_add", "summarize", "explain", "train")
 
-# A task with no model of its own uses another's: training runs in the background, so it
-# can have a bigger, slower model than Ask, but until one is chosen it uses Ask's.
-SAME_AS = {"train": "query_parse"}
+# A task with no model of its own uses another's, until one is chosen: each
+# feature can have its own (training runs in the background, so it can have a
+# bigger, slower one), and a copy set up before they were apart keeps working.
+SAME_AS = {"train": "query_parse", "search": "query_parse", "quick_add": "query_parse", "explain": "summarize"}
 
 # Where a model runs: the processor, or the graphics chip (a build for web browsers
 # or graphics chips runs only there). Each model's own choice, else LLM_BACKEND.

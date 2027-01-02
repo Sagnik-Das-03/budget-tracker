@@ -59,10 +59,10 @@ def test_the_last_one_with_the_same_name_wins(profile):
 
 def test_only_new_words_ask_the_model_and_only_once(profile, monkeypatch):
     asked = []
-    monkeypatch.setattr(llm, "category_for", lambda s, words: asked.append(words) or "Transport")
+    monkeypatch.setattr(llm, "category_for", lambda s, words, task: asked.append((words, task)) or "Transport")
     assert llm.quick_add(QuickAddIn(text="zomato 250"), profile).category == "Food-Order" and not asked
     draft = llm.quick_add(QuickAddIn(text="petrol 900"), profile)
     assert draft.category == "" and not asked
     assert llm.quick_add_category(CategorizeIn(description=draft.description), profile).category == "Transport"
-    assert asked == ["petrol"]
+    assert asked == [("petrol", "quick_add")]  # with its own model
     assert llm.quick_add(QuickAddIn(text="petrol 700"), profile).category == "Transport"

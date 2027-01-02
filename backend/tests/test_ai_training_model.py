@@ -23,7 +23,18 @@ def test_training_uses_asks_model_until_it_has_its_own(store):  # noqa: F811
     models_store.choose("train", None)
     assert models_store.task_model("train") == "small"
     row = next(t for t in models_store.tasks() if t["task"] == "train")
-    assert row == {"task": "train", "name": "AI training", "chosen": None, "same_as": "Ask, AI search and Quick add"}
+    assert row == {"task": "train", "name": "AI training", "chosen": None, "same_as": "Ask: reading the question"}
+
+
+@pytest.mark.parametrize("task, like", [("search", "query_parse"), ("quick_add", "query_parse"), ("explain", "summarize")])
+def test_each_feature_can_have_its_own_model(store, task, like):  # noqa: F811
+    upload("small.litertlm")
+    upload("big.litertlm")
+    models_store.choose(like, "small")
+    assert models_store.task_model(task) == "small"  # set up before they were apart: unchanged
+    models_store.choose(task, "big")
+    assert models_store.task_model(task) == "big" and models_store.task_model(like) == "small"
+    assert all(models_store.task_model(t) == "small" for t in config.SAME_AS if config.SAME_AS[t] == like and t != task)
 
 
 def test_each_model_runs_where_it_was_told(store, monkeypatch):  # noqa: F811

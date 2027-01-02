@@ -33,7 +33,7 @@ function useInsight({ range, dateBounds, label }: InsightProps) {
 
 /** Starts the explanation, from the top of the page. */
 export function InsightButton(props: InsightProps) {
-  const ai = useCapabilities().aiFor('summarize');
+  const ai = useCapabilities().aiFor('explain');
   if (ai === 'off') {
     return (
       <Button size="sm" variant="outline" className="gap-1.5 text-xs opacity-50" aria-disabled title={AI_OFF_NOTE}
@@ -64,7 +64,7 @@ function ReadyInsightButton(props: InsightProps) {
 /** The explanation itself, full width - rendered only once there's
  * something to show. */
 export function InsightPanel(props: InsightProps) {
-  return useCapabilities().aiFor('summarize') === 'ready' ? <ReadyInsightPanel {...props} /> : null;
+  return useCapabilities().aiFor('explain') === 'ready' ? <ReadyInsightPanel {...props} /> : null;
 }
 
 function ReadyInsightPanel(props: InsightProps) {
@@ -86,7 +86,7 @@ function ReadyInsightPanel(props: InsightProps) {
         <div className="flex items-center gap-2.5">
           <Sparkles className="size-4 text-primary" />
           <span className="text-sm font-semibold">Explain — {props.label}</span>
-          <ModelBadge task="summarize" />
+          <ModelBadge task="explain" />
           {!insight.isFetching && duration !== null && (
             <span className="text-xs text-muted-foreground">· generated in {duration.toFixed(1)}s</span>
           )}

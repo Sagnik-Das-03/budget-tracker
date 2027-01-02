@@ -12,7 +12,7 @@ export const AI_OFF_NOTE = 'This needs an AI model: log in as admin, add one on 
 
 /** The AI's tasks (backend/app/llm/config.py, TASKS): each feature needs its task's model.
  *  query_parse: Ask, AI search, Quick add. summarize: AI Explain. train: AI training (Ask's model until it has its own). */
-export type AiTask = 'autocomplete' | 'categorize' | 'query_parse' | 'summarize' | 'train';
+export type AiTask = 'autocomplete' | 'categorize' | 'query_parse' | 'search' | 'quick_add' | 'summarize' | 'explain' | 'train';
 
 export function useCapabilities() {
   const config = useQuery({ queryKey: ['capabilities'], queryFn: api.capabilities, staleTime: Infinity });

@@ -14,7 +14,7 @@ vi.mock('../lib/api', () => {
   // An OpenVINO model on a copy without OpenVINO (the phone, or Linux): it says so.
   const models = { runtime: true, runtimes: ['litert'], models: [model('small'), model('web_build'),
     { ...model('fast_ov'), engine: 'openvino', file: 'fast_ov' }], tasks: [{ task: 'query_parse', name: 'Ask and training', chosen: 'small' },
-    { task: 'train', name: 'AI training', chosen: null, same_as: 'Ask, AI search and Quick add' }] };
+    { task: 'train', name: 'AI training', chosen: null, same_as: 'Ask: reading the question' }] };
   return {
     api: {
       aiModels: async () => models,
@@ -56,7 +56,7 @@ describe('choosing an AI model', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}><AiModelsCard /></QueryClientProvider>);
     const training = await screen.findByLabelText('Model for AI training') as HTMLSelectElement;
-    expect(training.selectedOptions[0].textContent).toBe('Same as Ask, AI search and Quick add');
+    expect(training.selectedOptions[0].textContent).toBe('Same as Ask: reading the question');
   });
 
   it('lets each model run on the processor or the graphics chip, checking it starts there', async () => {

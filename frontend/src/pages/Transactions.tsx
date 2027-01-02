@@ -46,7 +46,7 @@ import { AddTransactionsCard } from '@/components/transactions/AddTransactionsCa
 
 export function Transactions() {
   const { readOnly, has, aiFor } = useCapabilities();
-  const ai = aiFor('query_parse');  // AI search and Quick add
+  const ai = aiFor('search');  // AI search
   const queryClient = useQueryClient();
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const f = useTransactionFilters();
@@ -387,7 +387,7 @@ export function Transactions() {
         {!aiSearch.isPending && aiSearchDuration !== null && (
           <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
             {aiSearch.data?.used_model
-              ? <>Filters set by AI in {aiSearchDuration.toFixed(1)}s <ModelBadge task="query_parse" /></>
+              ? <>Filters set by AI in {aiSearchDuration.toFixed(1)}s <ModelBadge task="search" /></>
               : 'Filters set from your words'}
             {Object.entries(aiSearch.data?.read_as ?? {}).map(([typed, meant]) => ` · read “${typed}” as “${meant}”`).join('')}
           </p>
@@ -487,7 +487,7 @@ export function Transactions() {
       {!readOnly && showAddForm && (
         <AddTransactionsCard
           rows={newRows} categories={categories.data ?? []} defaultAccountName={defaultAccountName}
-          ai={ai} onClose={() => setShowAddForm(false)}
+          ai={aiFor('quick_add')} onClose={() => setShowAddForm(false)}
         />
       )}
 

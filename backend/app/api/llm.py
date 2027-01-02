@@ -302,11 +302,11 @@ def quick_add_category(payload: CategorizeIn, session: Session = Depends(get_ses
     """The model's category for words quick add doesn't know. Remembered, so
     the next time is instant."""
     words = normalize_description(payload.description)
-    return CategorizeOut(category=(words and _ask_and_remember(session, words)) or "")
+    return CategorizeOut(category=(words and _ask_and_remember(session, words, "quick_add")) or "")
 
 
-def _ask_and_remember(session: Session, words: str) -> Optional[str]:
-    name = category_for(session, words)
+def _ask_and_remember(session: Session, words: str, task: str) -> Optional[str]:
+    name = category_for(session, words, task)
     if name:
         Rules(session).learn(words, CategoryRepository(session).get_by_name(name), right=1)
         session.commit()
@@ -322,16 +322,16 @@ def search_parse(payload: SearchParseIn, session: Session = Depends(get_session)
         raise HTTPException(400, "Empty input")
     rules = Rules(session)
 
-    found = search.parse(session, text, date_type.today(), lambda words: _ask_and_remember(session, words))
+    found = search.parse(session, text, date_type.today(), lambda words: _ask_and_remember(session, words, "search"))
     rules.count_use(found.used_rules)
     session.commit()
     return SearchParseOut(**{k: v for k, v in vars(found).items() if k != "used_rules"})
 
 
-def category_for(session: Session, words: str) -> Optional[str]:
+def category_for(session: Session, words: str, task: str = "search") -> Optional[str]:
     """Which category the model would look in for words that no transaction
     has. None searches for the words themselves."""
-    if not llm_router.ready("query_parse"):
+    if not llm_router.ready(task):
         return None
     examples: dict[str, list[str]] = {}
     for t in TransactionRepository(session).filter(date_from=date_type.today() - timedelta(days=180)):
@@ -342,7 +342,7 @@ def category_for(session: Session, words: str) -> Optional[str]:
     listed = "\n".join(f"- {n}" + (f" (has: {', '.join(examples[n])})" if n in examples else "") for n in names)
     try:
         parsed = llm_router.complete_json(
-            "query_parse", f'Words: "{words}"',
+            task, f'Words: "{words}"',
             system_message=written("search_words", categories=listed),
             schema={"type": "object", "properties": {"category": {"type": "string", "enum": [*names, "none"]}},
                     "required": ["category"], "additionalProperties": False},
@@ -368,8 +368,8 @@ def insight(range: str = "this_month", date_from: Optional[date_type] = None, da
     (e.g. a drilled-into month on the Dashboard). `label` is an optional
     human-readable description of a custom range for the prompt (falls back
     to the raw dates)."""
-    if not llm_router.ready("summarize"):
-        raise HTTPException(503, llm_router.reason("summarize"))
+    if not llm_router.ready("explain"):
+        raise HTTPException(503, llm_router.reason("explain"))
 
     d_from, d_to = resolve_named_range(range, date_from, date_to)
     cur = currency.get(session).in_text
@@ -398,7 +398,7 @@ def insight(range: str = "this_month", date_from: Optional[date_type] = None, da
     )
     try:
         insight_text = llm_router.complete(
-            "summarize", prompt,
+            "explain", prompt,
             system_message=written("insight", name=active_username()),
             max_output_tokens=450,
         )

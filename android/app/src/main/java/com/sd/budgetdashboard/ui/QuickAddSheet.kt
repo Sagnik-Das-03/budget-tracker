@@ -169,7 +169,8 @@ private fun Form(accounts: List<String>, onSaved: () -> Unit, startIncome: Boole
             runCatching { PyHost.usualCategory(account, profile.name, description.trim(), income) }.getOrDefault("")
         }
     }
-    val known = profile?.categories.orEmpty()
+    // Never the income category for money going out: the desktop refuses it.
+    val known = profile?.categories.orEmpty().filter { income || it != profile?.incomeCategory }
     val category = chosenCategory?.takeIf { it in known } ?: usual.takeIf { it in known }
         ?: profile?.incomeCategory.takeIf { income }
     val others = profiles.orEmpty().map { it.name }.filter { it != profile?.name }

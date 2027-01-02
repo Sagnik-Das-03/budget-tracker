@@ -222,8 +222,9 @@ function AddForm({ data, onAdded }: { data: PhoneQueue; onAdded: (d: PhoneQueue)
   const [amount, setAmount] = useState('');
 
   const profile = data.profiles.find((p) => p.name === chosen) ?? data.profiles.find((p) => p.name === active) ?? data.profiles[0];
-  const categories = profile?.categories ?? [];
   // Each profile has its own list; keep the choice only where it exists.
+  // Never the income category for money going out (the desktop refuses it).
+  const categories = (profile?.categories ?? []).filter((c) => !(c.is_income && type === 'Expense'));
   const known = categories.some((c) => c.name === category) ? category : '';
 
   // What this profile filed the same description under before. Choosing one by hand wins.

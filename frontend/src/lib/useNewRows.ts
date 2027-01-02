@@ -5,13 +5,18 @@ import type { FrequentEntry, RecurringIncomeSuggestion } from './types';
 
 const blank = (r: NewRow) => !r.description.trim() && !parseFloat(r.amount);
 
-/** The rows being typed in on the Transactions page, before they are saved. */
-export function useNewRows() {
+/** The rows being typed in on the Transactions page, before they are saved.
+ * `incomeCategory`: the category income lands in. However a row gets it
+ * (picked, the AI's guess, a favourite), it becomes money coming in: the
+ * server refuses an expense there. */
+export function useNewRows(incomeCategory?: string) {
   const [rows, setRows] = useState<NewRow[]>([emptyRow()]);
+  const fit = (r: NewRow): NewRow =>
+    incomeCategory && r.category === incomeCategory && r.transaction_type !== 'Income' ? { ...r, transaction_type: 'Income' } : r;
   const valid = rows.filter((r) => r.description.trim() && r.category && parseFloat(r.amount) > 0);
 
   function update(id: number, patch: Partial<NewRow>) {
-    setRows((all) => all.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+    setRows((all) => all.map((r) => (r.id === id ? fit({ ...r, ...patch }) : r)));
   }
   function add() {
     setRows((all) => [...all, emptyRow()]);
@@ -26,7 +31,7 @@ export function useNewRows() {
   function put(row: NewRow) {
     setRows((all) => {
       const at = all.findIndex(blank);
-      return at >= 0 ? all.map((r, i) => (i === at ? row : r)) : [...all, row];
+      return at >= 0 ? all.map((r, i) => (i === at ? fit(row) : r)) : [...all, fit(row)];
     });
   }
 
@@ -77,7 +82,7 @@ export function useNewRows() {
           const next = { ...r };
           if (!r.categoryTouched && !r.category && suggestedCategory) next.category = suggestedCategory;
           if (!r.amountTouched && !r.amount && suggestedAmount != null) next.amount = String(suggestedAmount);
-          return next;
+          return fit(next);
         }));
       } catch {
         // Local AI features are optional - fail silently if unavailable.
@@ -89,10 +94,15 @@ export function useNewRows() {
     update(rowId, { description: suggestion, suggestion: undefined });
   }
 
-  /** The category the model chose for a row Quick add filled, unless one was picked meanwhile. */
+  /** The category the model chose for a row Quick add filled, unless one was
+   * picked meanwhile. Never the income category for money going out: the
+   * model only saw the words. */
   function categoryFound(rowId: number, found: string) {
-    setRows((all) => all.map((r) => (r.id === rowId
-      ? { ...r, categoryThinking: false, category: r.category || r.categoryTouched ? r.category : found } : r)));
+    setRows((all) => all.map((r) => {
+      if (r.id !== rowId) return r;
+      const guess = found === incomeCategory && r.transaction_type !== 'Income' ? '' : found;
+      return { ...r, categoryThinking: false, category: r.category || r.categoryTouched ? r.category : guess };
+    }));
   }
 
   return { rows, valid, update, add, remove, reset, put, addRecurringIncome, addFavourite, describe, acceptSuggestion, categoryFound };

@@ -73,8 +73,9 @@ def _admin_here() -> None:
 
 
 def _models_out() -> dict:
-    from app.llm.router import litert_lm
-    return {"runtime": litert_lm is not None, "models": models_store.listing(), "tasks": models_store.tasks()}
+    from app.llm.router import runtimes
+    here = runtimes()
+    return {"runtime": bool(here), "runtimes": here, "models": models_store.listing(), "tasks": models_store.tasks()}
 
 
 @router.get("/models")
@@ -84,7 +85,7 @@ def list_models():
 
 
 class DownloadIn(BaseModel):
-    url: str  # a Hugging Face download link to a .litertlm file
+    url: str  # a Hugging Face download link to a .litertlm file, or an OpenVINO model's page
 
 
 @router.post("/models/download")
@@ -250,7 +251,9 @@ def categorize(payload: CategorizeIn, session: Session = Depends(get_session)):
     if learned:
         return CategorizeOut(category=learned)
 
-    categories = [c.name for c in CategoryRepository(session).choosable()]
+    # Not the income category: the model sees only the words, not whether the
+    # money came in, and money going out is never filed there (check_type).
+    categories = [c.name for c in CategoryRepository(session).choosable() if not c.is_income]
     if not llm_router.ready("categorize") or not categories:
         return CategorizeOut(category="")
 

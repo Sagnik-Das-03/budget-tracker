@@ -47,6 +47,11 @@ GROUPED = ("breakdown", "by_month", "by_shop")
 WORDS_ONLY = ("compare", "share", "budget", "goal", "bills")
 # The app's own figures, from what the dashboard shows: no Query of rows.
 FIGURES = ("budget", "goal", "bills")
+# Answers of several figures that go together: the plain sentence says them
+# exactly, and the model's wording is not asked for. The small model swapped
+# two of them ("spent 9,330 of 19,000, leaving 9,670" for spent 9,670), which
+# looking for the figure in its words can't catch.
+PLAIN_ONLY = ("compare", "share", *FIGURES)
 BILL_DAYS = 7  # "what bills are due?": the week ahead, as the dashboard shows
 GROUPS_SHOWN = 8
 BIGGEST_SHOWN = 5
@@ -77,6 +82,8 @@ _GOAL = re.compile(r"\bsavings?\s+(?:goal|target)s?\b|\b(?:on\s+track|reach|hit|
 _BILL = r"(?:bills?|payments?|subscriptions?|emis?|dues)"
 _BILLS = re.compile(rf"\b{_BILL}\b[^.?!]*\b(?:due|coming\s+up|upcoming|next)\b|\b(?:due|upcoming|next)\b[^.?!]*\b{_BILL}\b"
                     r"|\bwhat(?:'s|\s+is)\s+due\b", re.IGNORECASE)
+_GROUPING_WORDS = re.compile(rf"\b{_SHOPS}\b|\b(?:the\s+)?(?:most|least|top|biggest|largest|highest|lowest|smallest)\b|\b(?:per|each|every|by)\s+month\b|\bmonthly\b|\bmonth[- ](?:by[- ]month|wise)\b",
+                             re.IGNORECASE)
 _HOW_MANY_SHOWN = re.compile(r"\b(?:top|biggest|largest|highest|first)\s+(\d{1,2})\b|\b(\d{1,2})\s+(?:biggest|largest|highest|most expensive|costliest)\b",
                              re.IGNORECASE)
 
@@ -242,6 +249,9 @@ def steps(session: Session, question: str, thread_id: Optional[int], *, stream: 
         search=_search(query, result),
     )
     yield {"step": "found", **found, "seconds": round(time.monotonic() - step_started, 1)}
+    if query.aggregation in PLAIN_ONLY:
+        yield done(plain, query.as_json(), **found)
+        return
 
     yield {"step": "writing"}
     if stream:
@@ -255,7 +265,7 @@ def steps(session: Session, question: str, thread_id: Optional[int], *, stream: 
             logger.warning("Phrasing the answer failed: a plain sentence instead", exc_info=True)
             written = ""
         written = written.strip()
-        text = written if written and _keeps_the_figure(written, query, result) else plain
+        text = written if _usable(written, query, result) else plain
     else:
         text = phrase(session, question, query, result)
     yield done(text, query.as_json(), **found)
@@ -304,7 +314,8 @@ def _read_words(session: Session, question: str, earlier: list[ChatMessage], que
     the last question's."""
     today = date.today()
     texts = [question, *[m.question for m in earlier[-1:]]]
-    words = [search.parse(session, _without_days(t, today), today, lambda phrase: None) for t in texts]
+    naming = [_naming_words(t, today) for t in texts]
+    words = [search.parse(session, t, today, lambda phrase: None) for t in naming]
     said = words[0]
     if said.type:
         query.transaction_type = said.type
@@ -316,8 +327,8 @@ def _read_words(session: Session, question: str, earlier: list[ChatMessage], que
         query.categories, query.exclude_categories = ([], named) if said.category_exclude else (named, [])
     elif not any(w.category or w.search or w.account for w in words):  # nothing named: everything
         query.categories, query.exclude_categories, query.keyword = [], [], ""
-    if query.keyword and not any(query.keyword.lower().split()[0] in t.lower() for t in texts):
-        query.keyword = ""  # a word from nowhere ("any")
+    if query.keyword and not any(query.keyword.lower().split()[0] in t.lower() for t in naming):
+        query.keyword = ""  # a word from nowhere ("any"), or how to group ("which shops")
     if query.keyword and any(c.lower().startswith(query.keyword.lower()) for c in named):
         query.keyword = ""  # "food" is the category the words named, not also a word to find in descriptions
     if query.transaction_type == "Expense":
@@ -365,12 +376,14 @@ def _read_words(session: Session, question: str, earlier: list[ChatMessage], que
     return query
 
 
-def _without_days(text: str, today: date) -> str:
+def _naming_words(text: str, today: date) -> str:
     """The words for naming categories and shops: without its days (up to two,
     for a comparison, whose second one would be read as a shop's name), nor
-    "more" or "less" when it compares (a shop may be called More)."""
+    "more" or "less" when it compares (a shop may be called More), nor the
+    words for how to group: "which shops" asks by shop, it names none."""
     if _VERSUS.search(text):
         text = _COMPARING.sub(" ", text)
+    text = _GROUPING_WORDS.sub(" ", text)
     return read_time(read_time(text, today)[0], today)[0]
 
 
@@ -773,14 +786,16 @@ def _whole_word(query: Query) -> str:
 
 def phrase(session: Session, question: str, query: Query, result: Result) -> str:
     """The model's wording if it kept the figure, else a plain sentence."""
+    cur = currency.get(session).in_text
+    if query.aggregation in PLAIN_ONLY:
+        return _plain_sentence(query, result, cur)
     prompt, system_message = _phrase_prompt(session, question, query, result)
     try:
         text = llm_router.complete("summarize", prompt, system_message=system_message, max_output_tokens=130).strip()
     except Exception:
         logger.warning("Phrasing the answer failed: a plain sentence instead", exc_info=True)
         text = ""
-    cur = currency.get(session).in_text
-    return text if text and _keeps_the_figure(text, query, result) else _plain_sentence(query, result, cur)
+    return text if _usable(text, query, result) else _plain_sentence(query, result, cur)
 
 
 def _phrase_prompt(session: Session, question: str, query: Query, result: Result) -> tuple[str, str]:
@@ -905,6 +920,23 @@ def _context_line(session: Session, query: Query, result: Result, cur: str) -> s
         if top:
             text += f"\nTop expense categories this period (only ones you may name):\n{_category_lines(top, cur)}\n"
     return text
+
+
+# Wording that isn't an answer to the user: the prompt's own labels ("The
+# computed answer is..."), or the user's words as if the model were them ("I'm
+# doing well with my budget"), or about them ("The user spent..."). All seen
+# from the real small model.
+_NOT_AN_ANSWER = re.compile(r"\bcomputed\b|\bthe\s+user\b|\b(?:the\s+)?(?:data|figures?|numbers?)\s+(?:given|provided|above)\b"
+                            r"|^\W*(?:i|i'm|i've|my)\b|\b(?:i|i'm|i've|i\s+am|i\s+have)\s+(?:spent|saved|spend|received|earned|doing|paid|had|got)\b"
+                            r"|\bmy\s+(?:budgets?|spending|savings?|income|goal|bills?)\b", re.IGNORECASE)
+
+
+def _usable(text: str, query: Query, result: Result) -> bool:
+    """The model's wording, if it kept the figure and speaks to the user; never
+    when nothing was found (it once wrote "The shops ... are: (none).")."""
+    if not (result.rows or result.breakdown or result.whole):
+        return False
+    return bool(text) and not _NOT_AN_ANSWER.search(text) and _keeps_the_figure(text, query, result)
 
 
 def _keeps_the_figure(text: str, query: Query, result: Result) -> bool:

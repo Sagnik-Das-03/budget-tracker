@@ -166,6 +166,7 @@ def test_a_period_not_over_yet_says_so(spends):
     ("I'm doing well: I spent Rs 950 against Rs 750.", False),
     ("You're doing fine with my budget: Rs 950 against Rs 750.", False),
     ("Based on the figures given, Rs 950 against Rs 750.", False),
+    ("The user spent Rs 950 against Rs 750.", False),
 ])
 def test_wording_that_is_not_an_answer_to_the_user_is_not_used(spends, text, usable):
     q = read("food in December 2025 vs November 2025", session=spends)

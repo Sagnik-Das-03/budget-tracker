@@ -919,8 +919,9 @@ def _context_line(session: Session, query: Query, result: Result, cur: str) -> s
 
 # Wording that isn't an answer to the user: the prompt's own labels ("The
 # computed answer is..."), or the user's words as if the model were them ("I'm
-# doing well with my budget"). Both seen from the real small model.
-_NOT_AN_ANSWER = re.compile(r"\bcomputed\b|\b(?:the\s+)?(?:data|figures?|numbers?)\s+(?:given|provided|above)\b"
+# doing well with my budget"), or about them ("The user spent..."). All seen
+# from the real small model.
+_NOT_AN_ANSWER = re.compile(r"\bcomputed\b|\bthe\s+user\b|\b(?:the\s+)?(?:data|figures?|numbers?)\s+(?:given|provided|above)\b"
                             r"|^\W*(?:i|i'm|i've|my)\b|\b(?:i|i'm|i've|i\s+am|i\s+have)\s+(?:spent|saved|spend|received|earned|doing|paid|had|got)\b"
                             r"|\bmy\s+(?:budgets?|spending|savings?|income|goal|bills?)\b", re.IGNORECASE)
 

@@ -483,7 +483,7 @@ def refresh_viewer_data(name: str) -> Optional[dict]:
     Returns the Config tab's Profile row, if it has one (_profile_updates)."""
     spreadsheet_id = (registry.get_user(name) or {}).get("spreadsheet_id")
     if not spreadsheet_id:
-        raise ValueError(f"Unknown viewer {name!r} - not in the list the desktop sent")
+        raise Unlisted(f"Unknown viewer {name!r} - not in the list the desktop sent")
     sheets = _sheets_client(name)
     if sheets is None:
         raise NoReaderKey(name)
@@ -598,12 +598,22 @@ class NoReaderKey(Exception):
     pass
 
 
+class Unlisted(ValueError):
+    """Not (or no longer) on the desktop's list: a new list came over the link
+    while the profiles were being read (Readers.take), and took it off."""
+
+
 def _pull_everyone() -> None:
     failed, no_key, found = [], [], []
     for name in list_viewers():
+        if not registry.get_user(name):
+            continue  # taken off since (Unlisted): nothing to read, and not a failure
         try:
             with timings.timed("sync", name):  # for Speed and errors on the desktop (app/phone_link/errors.py)
-                profile = refresh_viewer_data(name)
+                try:
+                    profile = refresh_viewer_data(name)
+                except Unlisted:
+                    continue  # taken off between the check and the read
             if profile:
                 found.append(profile)
         except NoReaderKey:

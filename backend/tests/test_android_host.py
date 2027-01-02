@@ -330,6 +330,24 @@ viewers.Readers.take(readers())
 viewers.refresh_all()
 assert [p["transactions"] for p in status()["profiles"]] == counts
 
+# A new list over the link while the profiles are read (the desktop took Ravi
+# off): Ravi is left out, not a failure - no "Couldn't read", no error for the desktop.
+from app.core import timings
+def mid_sync(sheet, tab, _read=real):
+    if sheet == "s1" and tab == "Transactions":
+        viewers.Readers.take(readers("Asha-HDFC", "Asha-SBI", accounts=("Asha",)))
+    return _read(sheet, tab)
+def sync_errors(): return {{r["key"]: r["errors"] for r in timings.summary(1).get("sync", [])}}
+before = sync_errors()
+fake.get_rows = mid_sync
+viewers.refresh_all()
+fake.get_rows = real
+assert not status()["error"] and [p["name"] for p in status()["profiles"]] == ["Asha-HDFC", "Asha-SBI"]
+assert sync_errors() == before
+viewers.Readers.take(readers())
+viewers.refresh_all()
+assert [p["transactions"] for p in status()["profiles"]] == counts
+
 # Between links, each profile's own Config tab brings a rename, a colour and
 # a new password; it never adds a profile or moves one to another account.
 from app.security.user_registry import _hash_password, registry

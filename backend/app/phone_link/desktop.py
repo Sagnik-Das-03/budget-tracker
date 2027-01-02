@@ -341,7 +341,8 @@ def phone_view(account: str) -> dict:
         on = account in link.get("accounts", [])
         held = _phone_has.get(link["keys"].id) if on else None
         if held is not None and mine is None:
-            mine = [p["username"] for p in google_keys.for_phone([account])["registry"]["profiles"]]
+            sent = google_keys.for_phone([account])
+            mine = [p["username"] for p in sent["registry"]["profiles"]] if sent else []
         phones.append({"id": link["keys"].id, "name": link["name"], "on_phone": on,
                        "not_on_phone": sorted(p for p in mine if p not in held) if held is not None else []})
     return {"phones": phones, "on_phone": any(p["on_phone"] for p in phones),
@@ -441,7 +442,7 @@ def _call(link: dict) -> None:
     # doesn't hold these already. A link from before accounts were in it
     # gets nothing new (and keeps what it has) until an account adds itself.
     link_id, accounts = link["keys"].id, link.get("accounts") or []
-    readers = google_keys.for_phone(accounts) if accounts else None
+    readers = google_keys.for_phone(accounts, whole=True) if accounts else None
     if readers is not None and _phone_readers.get(link_id) != wire.readers_hash(readers):
         message["readers"] = readers
     learned = None

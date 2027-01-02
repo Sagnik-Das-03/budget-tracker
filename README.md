@@ -38,6 +38,10 @@ Made-up data from the demo account (taken with `scripts/screenshots.py`).
 |---|---|
 | ![The Dashboard in dark mode](docs/screenshots/dashboard-dark.png) | <img src="docs/screenshots/phone-dashboard.png" width="190" alt="The Dashboard on a phone"> <img src="docs/screenshots/phone-transactions.png" width="190" alt="Transactions on a phone, with the amount in view"> |
 
+**Ask**, with the local AI: the question read back, the figure worked out by the app (not the model), where it came from, and the transactions behind it.
+
+![Ask: how much was spent in the last 3 months, with a bar per month and the 99 transactions behind it](docs/screenshots/chat.png)
+
 ## Features
 
 **The Dashboard**

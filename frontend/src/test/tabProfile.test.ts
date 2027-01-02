@@ -16,7 +16,9 @@ beforeEach(async () => {
     const url = String(input);
     sent.push({ url, headers: new Headers(init?.headers) });
     const path = new URL(url, window.location.href).pathname;
-    return path in answers ? new Response(JSON.stringify(answers[path]), { status: 200 }) : new Response('', { status: 401 });
+    return path in answers
+      ? new Response(JSON.stringify(answers[path]), { status: 200, headers: { 'content-type': 'application/json' } })
+      : new Response('', { status: 401 });
   }) as typeof fetch;
   tab = await import('../lib/tabProfile');
 });
@@ -63,6 +65,14 @@ describe('per-tab profile and account', () => {
     expect(window.location.search).toBe('');  // the address is tidied
     const activate = sent.find((s) => s.url.includes('/activate'))!;
     expect(activate.headers.get('X-Account-Token')).toBe('acct-9');
+  });
+
+  it('forgets its account login when admin is opened in it', async () => {
+    tab.setTabAccount('acct-1');
+    answers['/api/users/admin/activate'] = { username: 'admin', is_active: true };
+    const { api } = await import('../lib/api');
+    await api.activateUser('admin', 'admin-pw');
+    expect(tab.tabHeaders()).toEqual([]);  // the account's profiles take its password again
   });
 
   it('forgets a token set to nothing', () => {

@@ -7,7 +7,7 @@ from app.core.pydantic_compat import list_field
 from sqlalchemy import func, select
 
 from app.security import one_login
-from app.security.account_session import TOKEN_TTL_SECONDS, verify_token
+from app.security.account_session import TOKEN_TTL_SECONDS, end_token, verify_token
 from app.core.db import db_file_size, delete_db_file, session_for, switch_active_db
 from app.money import transfers
 from app.models import Transaction
@@ -166,6 +166,19 @@ def user_stats():
     )
 
 
+def _leave_account(request: Request, response: Response, account_session: Optional[str]) -> None:
+    """Logging in as admin ends the account login it came with: admin is not
+    a way into an account's profiles (they take that account's password).
+    This tab's own account login ends, and the browser's login cookie goes.
+    Another tab logged in with its own login stays in it (one_login: each tab
+    of this computer sends its own). On another device the cookie is that
+    browser's only login: it ends."""
+    end_token(request.headers.get(one_login.ACCOUNT_HEADER))
+    if one_login.other_device():
+        end_token(account_session)
+    response.delete_cookie(one_login.ACCOUNT_COOKIE)
+
+
 @router.post("/{username}/activate", response_model=UserOut)
 def activate_user(
     username: str, request: Request, response: Response, payload: ActivateIn = ActivateIn(),
@@ -205,6 +218,7 @@ def activate_user(
         from app.security import two_step
         require_code(two_step.ADMIN, payload.code)
         one_login.right(host)
+        _leave_account(request, response, account_session)
     joins = account_session if owning_account else None  # signing that login out ends this profile's too
     if one_login.other_device():
         # Another device opens it for itself; this computer's open profile stays.

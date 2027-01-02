@@ -19,7 +19,7 @@ from app.phone_link import changes
 from app.phone_link.store import JsonFile
 from app.repositories.accounts import AccountRepository
 from app.repositories.categories import CategoryRepository
-from app.repositories.transactions import NotIncome, TransactionRepository
+from app.repositories.transactions import TransactionRepository
 from app.schemas import TransactionIn
 from app.security.user_registry import registry
 from app.sync.profiles import sync_soon
@@ -234,7 +234,7 @@ def decide(account: str, decisions: list[tuple[str, bool, Optional[str]]]) -> di
                 except transfers.TransferError as e:
                     problems.append(f"{_what(item)}: {e.message}")
                     continue
-                except (changes.ChangeError, NotIncome) as e:
+                except changes.ChangeError as e:
                     problems.append(f"{_what(item)}: {e}")
                     continue
                 except Exception:

@@ -74,7 +74,7 @@ def test_logging_in_with_the_password(new_tab, app):
     expect(page).not_to_have_url(re.compile("/login$"))
     page.wait_for_load_state("networkidle")
     # Before logging in, the app asks and is told "not logged in" (401/403): expected.
-    unexpected = [e for e in new_tab.errors if not re.search(r"status of 40[13]", e)]
+    unexpected = [e for e in new_tab.errors if not re.match(r"40[13] ", e)]  # conftest names failed requests
     assert not unexpected, unexpected
 
 

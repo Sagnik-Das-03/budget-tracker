@@ -31,6 +31,9 @@ def browser():
         b.close()
 
 
+NOT_LOGGED_IN_IS_FINE = {"/api/account/tab", "/api/account/me"}  # "is anyone logged in here?" - no
+
+
 class Page:
     """A logged-in tab of the demo account's Household profile. Any error in
     the page fails the test."""
@@ -47,7 +50,17 @@ class Page:
                                          "localStorage.setItem('shared:numbers.shown', 'true')")
         self.page = self.context.new_page()
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
-        self.page.on("console", lambda m: m.type == "error" and self.errors.append(m.text))
+        # A request that fails is named with its address (the browser's own
+        # "Failed to load resource" line doesn't say which); asking whether
+        # anyone is logged in is answered "no" with a 401, and that's fine.
+        self.page.on("console", lambda m: m.type == "error" and not m.text.startswith("Failed to load resource")
+                     and self.errors.append(m.text))
+        self.page.on("response", self._failed)
+
+    def _failed(self, response) -> None:
+        path = response.url.removeprefix(self.base).split("?")[0]
+        if response.status >= 400 and not (response.status == 401 and path in NOT_LOGGED_IN_IS_FINE):
+            self.errors.append(f"{response.status} {response.request.method} {path}")
 
     def open(self, address: str):
         self.page.goto(self.base + address, wait_until="networkidle")

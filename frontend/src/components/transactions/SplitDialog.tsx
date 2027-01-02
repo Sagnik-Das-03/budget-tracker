@@ -69,7 +69,8 @@ export function SplitDialog({ txn, onClose }: { txn: Transaction | null; onClose
     },
   });
 
-  const choices = (categories.data ?? []).filter((c) => !c.is_transfer);
+  // Money going out is never filed under the income category (the server refuses it).
+  const choices = (categories.data ?? []).filter((c) => !c.is_transfer && !(c.is_income && txn?.transaction_type === 'Expense'));
   return (
     <Dialog open={!!txn} onOpenChange={(open) => { if (!open) { split.reset(); onClose(); } }}>
       <DialogContent className="sm:max-w-lg">

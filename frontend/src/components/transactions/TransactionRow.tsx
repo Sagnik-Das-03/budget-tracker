@@ -172,7 +172,8 @@ export function EditTransactionRow({ t, draft, onChange, categories, valid, savi
     </Select>
   );
   const category = (
-    <Select disabled={!!transfer} value={draft.category || ANY} onValueChange={(v) => onChange({ ...draft, category: v === ANY ? '' : v })}>
+    <Select disabled={!!transfer} value={draft.category || ANY} onValueChange={(v) => onChange({ ...draft, category: v === ANY ? '' : v,
+        ...(categories.find((c) => c.name === v)?.is_income ? { transaction_type: 'Income' } : {}) })}>
       <SelectTrigger size="sm" className="w-[150px]" aria-label="Category"><SelectValue placeholder="Category…" /></SelectTrigger>
       <SelectContent>
         <SelectItem value={ANY}>Category…</SelectItem>

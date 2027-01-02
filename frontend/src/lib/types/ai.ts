@@ -62,6 +62,8 @@ export interface AskJob {
   question: string;
   thread_id: number | null;
   done: boolean;
+  /** How long it has been going. */
+  seconds: number;
 }
 
 export interface ChatThread {

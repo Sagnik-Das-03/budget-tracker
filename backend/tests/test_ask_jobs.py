@@ -95,6 +95,8 @@ def test_a_page_coming_back_picks_it_up_where_it_is(model):
     while len(job.steps) < 3 and time.time() < end:  # found, then waiting on the model
         time.sleep(0.01)
     assert [j.id for j in ask_jobs.running()] == [job.id]
+    job.started_at -= 20  # as if it had been going a while: a page coming back counts on from there
+    assert 20 <= job.summary()["seconds"] < 30
     model.set()
     again = list(ask_jobs.follow(job, after=3))
     assert again[0]["seq"] == 4 and again[-1]["step"] == "done"

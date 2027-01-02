@@ -18,6 +18,8 @@ export interface Pending {
   chips?: string[];
   found?: AskFound;
   text: string;
+  /** How long it had been going when this page took it up (a job picked up after a reload). */
+  since?: number;
   /** How long each step took, as they finish. */
   seconds: { understood?: number; found?: number };
 }

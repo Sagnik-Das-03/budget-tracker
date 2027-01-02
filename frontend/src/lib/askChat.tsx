@@ -57,7 +57,7 @@ export function AskChatProvider({ children, enabled }: { children: ReactNode; en
   const [pending, setPending] = useState<Pending | null>(null);
   const [landed, setLanded] = useState<Landed | null>(null);
   const [draftErrors, setDraftErrors] = useState<Record<string, StoredMessage[]>>({});
-  const elapsed = useElapsedSeconds(pending !== null);
+  const elapsed = useElapsedSeconds(pending !== null, Math.floor(pending?.since ?? 0));
 
   function keep(threadId: number, message: StoredMessage) {
     queryClient.setQueryData(['chatMessages', threadId], (old: StoredMessage[] | undefined) => [...(old ?? []), message]);
@@ -73,7 +73,7 @@ export function AskChatProvider({ children, enabled }: { children: ReactNode; en
     lookedForJobs.current = true;
     api.askJobs().then((jobs) => {
       const job = jobs?.[0];
-      if (job) run(job.question, job.thread_id, job.thread_id === null ? openPage : null, (onStep) => api.followAsk(job.job_id, onStep));
+      if (job) run(job.question, job.thread_id, job.thread_id === null ? openPage : null, (onStep) => api.followAsk(job.job_id, onStep), job.seconds);
     }).catch(() => undefined);  // nothing to pick up
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled]);
@@ -84,10 +84,10 @@ export function AskChatProvider({ children, enabled }: { children: ReactNode; en
   }
 
   async function run(question: string, threadId: number | null, draft: string | null,
-                     answer: (onStep: (step: AskStep) => void) => Promise<AskResponse>) {
+                     answer: (onStep: (step: AskStep) => void) => Promise<AskResponse>, since = 0) {
     if (busy.current) return;
     busy.current = true;
-    setPending({ threadId, draft, question, step: 'understanding', text: '', seconds: {} });
+    setPending({ threadId, draft, question, step: 'understanding', text: '', seconds: {}, since });
     try {
       const res = await answer((step) => setPending((p) => p && advance(p, step)));
       const message: StoredMessage = {

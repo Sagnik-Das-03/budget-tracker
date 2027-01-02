@@ -18,7 +18,7 @@ const server = vi.hoisted(() => ({
   finish: null as unknown as (r: AskResponse) => void,
   asked: [] as [string, number | null][],
   deleteFails: false,
-  jobs: [] as { job_id: string; question: string; thread_id: number | null; done: boolean }[],
+  jobs: [] as { job_id: string; question: string; thread_id: number | null; done: boolean; seconds: number }[],
   followed: [] as string[],
   chart: null as EChartsOption | null,
 }));
@@ -132,9 +132,10 @@ describe('the Ask page', () => {
   });
 
   it('picks up a question still being answered after the page is reloaded', async () => {
-    server.jobs = [{ job_id: 'j1', question: 'food last month', thread_id: 1, done: false }];
+    server.jobs = [{ job_id: 'j1', question: 'food last month', thread_id: 1, done: false, seconds: 20.6 }];
     const client = open('/chat/1');
     expect(await screen.findByText(/Understanding your question…/)).toBeTruthy();
+    expect(screen.getByText(/20 s so far/)).toBeTruthy();  // counting on from how long it had been going
     expect(server.followed).toEqual(['j1']);
     expect(server.asked).toEqual([]);  // not asked again
     act(() => server.step({ step: 'found', seconds: 0.1, ...found }));
@@ -144,7 +145,7 @@ describe('the Ask page', () => {
   });
 
   it('picks up a new chat\'s question in the new chat open, then gives it its address', async () => {
-    server.jobs = [{ job_id: 'j2', question: 'food last month', thread_id: null, done: false }];
+    server.jobs = [{ job_id: 'j2', question: 'food last month', thread_id: null, done: false, seconds: 3 }];
     open('/chat');
     expect(await screen.findByText(/Understanding your question…/)).toBeTruthy();
     server.threads = [...server.threads, { id: 3, title: 'food last month', updated_at: '' }];

@@ -33,10 +33,14 @@ class Job:
     steps: list[dict[str, Any]] = field(default_factory=list)
     done: bool = False
     finished_at: float = 0.0
+    started_at: float = field(default_factory=time.monotonic)
     changed: threading.Condition = field(default_factory=threading.Condition)
 
     def summary(self) -> dict[str, Any]:
-        return {"job_id": self.id, "question": self.question, "thread_id": self.thread_id, "done": self.done}
+        """`seconds`: how long it has been going, by this computer's clock (a
+        page coming back goes on counting from there, whatever its own clock says)."""
+        return {"job_id": self.id, "question": self.question, "thread_id": self.thread_id, "done": self.done,
+                "seconds": round((self.finished_at or time.monotonic()) - self.started_at, 1)}
 
 
 _jobs: dict[str, Job] = {}

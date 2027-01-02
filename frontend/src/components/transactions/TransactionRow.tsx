@@ -166,7 +166,8 @@ export function EditTransactionRow({ t, draft, onChange, categories, valid, savi
     <Select disabled={!!transfer} value={draft.transaction_type} onValueChange={(v) => onChange({ ...draft, transaction_type: v })}>
       <SelectTrigger size="sm" className="w-[110px]" aria-label="Type"><SelectValue /></SelectTrigger>
       <SelectContent>
-        <SelectItem value="Expense">Expense</SelectItem>
+        {/* A row in the income category is always Income (the server's fit_type). */}
+        <SelectItem value="Expense" disabled={!!categories.find((c) => c.name === draft.category)?.is_income}>Expense</SelectItem>
         <SelectItem value="Income">Income</SelectItem>
       </SelectContent>
     </Select>

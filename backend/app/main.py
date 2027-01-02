@@ -22,7 +22,6 @@ from app.security.auth import is_admin_profile_active, require_admin_profile, re
 from app.core import shutdown, timings, updater
 from app.core.config import HOME_ID, INSTALLED, settings
 from app.core import db
-from app.repositories.transactions import NotIncome
 from app.core.features import DEMO_EDIT, FEATURES, app_routes, check_routes, disabled_feature_for
 from app.core.db import init_db, session_scope
 from app.llm.router import llm_router
@@ -136,11 +135,6 @@ if not settings.read_only_mode:
     registry.set_active_resolver(
         lambda: one_login.request_profile() if one_login.other_device()
         else one_login.tab_profile() or registry.stored_active())
-
-
-@app.exception_handler(NotIncome)
-def _not_income(request: Request, exc: NotIncome):
-    return JSONResponse({"detail": str(exc)}, status_code=422)
 
 
 @app.exception_handler(db.NoProfile)

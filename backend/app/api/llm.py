@@ -252,7 +252,7 @@ def categorize(payload: CategorizeIn, session: Session = Depends(get_session)):
         return CategorizeOut(category=learned)
 
     # Not the income category: the model sees only the words, not whether the
-    # money came in, and money going out is never filed there (check_type).
+    # money came in, and money going out filed there would become Income (fit_type).
     categories = [c.name for c in CategoryRepository(session).choosable() if not c.is_income]
     if not llm_router.ready("categorize") or not categories:
         return CategorizeOut(category="")

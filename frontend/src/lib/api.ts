@@ -261,7 +261,7 @@ export const api = {
   aiModels: () => request<AiModels>('/api/llm/models'),
   timings: (days: number) => request<Timings>(`/api/timings?days=${days}`),
   report: (version: string) => request<{ body: string; url: string; repo: string }>(`/api/report?version=${encodeURIComponent(version)}`),
-  /** A Hugging Face download link to a .litertlm file. */
+  /** A Hugging Face download link to a .litertlm file, or an OpenVINO model's page. */
   downloadModel: (url: string) => request<AiModels>('/api/llm/models/download', { method: 'POST', body: JSON.stringify({ url }) }),
   removeModel: (key: string) => request<AiModels>(`/api/llm/models/${key}`, { method: 'DELETE' }),
   // Processor or graphics chip for one model: it starts there first, or the choice goes back with why.

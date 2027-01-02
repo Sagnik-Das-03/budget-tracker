@@ -321,7 +321,7 @@ flowchart LR
     DB[("SQLite<br/>ONE active user's file<br/>+ chat history + that user's<br/>own spreadsheet_id setting")]
     CREDS[("data/keys/credentials/&lt;username&gt;.enc<br/>per-profile service account key, encrypted<br/>(or the account's Google sign-in)")]
     SHEETS[("Google Sheets<br/>THAT user's own spreadsheet<br/>human-editable mirror")]
-    MODELS[["Local models<br/>.litertlm files picked on the Admin page<br/>via LiteRT-LM"]]
+    MODELS[["Local models<br/>picked on the Admin page<br/>via LiteRT-LM or OpenVINO"]]
 
     FE <-->|HTTP JSON| API
     FE <-.->|read/write, key namespaced| LS

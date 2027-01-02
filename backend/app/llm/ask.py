@@ -82,6 +82,8 @@ _GOAL = re.compile(r"\bsavings?\s+(?:goal|target)s?\b|\b(?:on\s+track|reach|hit|
 _BILL = r"(?:bills?|payments?|subscriptions?|emis?|dues)"
 _BILLS = re.compile(rf"\b{_BILL}\b[^.?!]*\b(?:due|coming\s+up|upcoming|next)\b|\b(?:due|upcoming|next)\b[^.?!]*\b{_BILL}\b"
                     r"|\bwhat(?:'s|\s+is)\s+due\b", re.IGNORECASE)
+_GROUPING_WORDS = re.compile(rf"\b{_SHOPS}\b|\b(?:the\s+)?(?:most|least|top|biggest|largest|highest|lowest|smallest)\b|\b(?:per|each|every|by)\s+month\b|\bmonthly\b|\bmonth[- ](?:by[- ]month|wise)\b",
+                             re.IGNORECASE)
 _HOW_MANY_SHOWN = re.compile(r"\b(?:top|biggest|largest|highest|first)\s+(\d{1,2})\b|\b(\d{1,2})\s+(?:biggest|largest|highest|most expensive|costliest)\b",
                              re.IGNORECASE)
 
@@ -312,7 +314,8 @@ def _read_words(session: Session, question: str, earlier: list[ChatMessage], que
     the last question's."""
     today = date.today()
     texts = [question, *[m.question for m in earlier[-1:]]]
-    words = [search.parse(session, _without_days(t, today), today, lambda phrase: None) for t in texts]
+    naming = [_naming_words(t, today) for t in texts]
+    words = [search.parse(session, t, today, lambda phrase: None) for t in naming]
     said = words[0]
     if said.type:
         query.transaction_type = said.type
@@ -324,8 +327,8 @@ def _read_words(session: Session, question: str, earlier: list[ChatMessage], que
         query.categories, query.exclude_categories = ([], named) if said.category_exclude else (named, [])
     elif not any(w.category or w.search or w.account for w in words):  # nothing named: everything
         query.categories, query.exclude_categories, query.keyword = [], [], ""
-    if query.keyword and not any(query.keyword.lower().split()[0] in t.lower() for t in texts):
-        query.keyword = ""  # a word from nowhere ("any")
+    if query.keyword and not any(query.keyword.lower().split()[0] in t.lower() for t in naming):
+        query.keyword = ""  # a word from nowhere ("any"), or how to group ("which shops")
     if query.keyword and any(c.lower().startswith(query.keyword.lower()) for c in named):
         query.keyword = ""  # "food" is the category the words named, not also a word to find in descriptions
     if query.transaction_type == "Expense":
@@ -373,12 +376,14 @@ def _read_words(session: Session, question: str, earlier: list[ChatMessage], que
     return query
 
 
-def _without_days(text: str, today: date) -> str:
+def _naming_words(text: str, today: date) -> str:
     """The words for naming categories and shops: without its days (up to two,
     for a comparison, whose second one would be read as a shop's name), nor
-    "more" or "less" when it compares (a shop may be called More)."""
+    "more" or "less" when it compares (a shop may be called More), nor the
+    words for how to group: "which shops" asks by shop, it names none."""
     if _VERSUS.search(text):
         text = _COMPARING.sub(" ", text)
+    text = _GROUPING_WORDS.sub(" ", text)
     return read_time(read_time(text, today)[0], today)[0]
 
 
@@ -927,7 +932,10 @@ _NOT_AN_ANSWER = re.compile(r"\bcomputed\b|\bthe\s+user\b|\b(?:the\s+)?(?:data|f
 
 
 def _usable(text: str, query: Query, result: Result) -> bool:
-    """The model's wording, if it kept the figure and speaks to the user."""
+    """The model's wording, if it kept the figure and speaks to the user; never
+    when nothing was found (it once wrote "The shops ... are: (none).")."""
+    if not (result.rows or result.breakdown or result.whole):
+        return False
     return bool(text) and not _NOT_AN_ANSWER.search(text) and _keeps_the_figure(text, query, result)
 
 

@@ -361,6 +361,7 @@ export const api = {
       method: 'POST', body: JSON.stringify({ password: password || null, code: code || '' }),
     });
     if (user.tab_token) setTabToken(user.tab_token); // this tab stays here, whatever others open
+    if (username === 'admin') setTabAccount(null);  // admin ends this tab's account login (server: _leave_account)
     return user;
   },
   deleteUser: (username: string, adminPassword?: string) =>

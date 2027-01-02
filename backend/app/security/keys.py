@@ -170,10 +170,13 @@ def _inbox(account: str) -> dict:
     return {"inbox": sheet} if sheet else {}
 
 
-def for_phone(accounts: list[str]) -> dict:
+def for_phone(accounts: list[str], whole: bool = False) -> Optional[dict]:
     """What a linked phone gets, for ITS accounts only: each account's name
     and password hash, each of their profiles (name, Sheet, colour, tags) and
-    each profile's own reader key. Never another account's."""
+    each profile's own reader key. Never another account's.
+    `whole`: None if a profile can't be read now (its database busy as the
+    app starts, say): the phone deletes what isn't on the list and drops a
+    key that isn't sent, so it keeps what it has until all of it can be sent."""
     owned = [a for a in accounts if registry.get_account(a)]
     entries, readers = [], {}
     for user in registry.list_users():
@@ -190,6 +193,8 @@ def for_phone(accounts: list[str]) -> dict:
                 readers[name] = read_service_account_text(path)
         except Exception:  # one unreadable profile doesn't keep the others from the phone
             logger.warning("%s was left off the phone: its key or settings can't be read", name, exc_info=True)
+            if whole:
+                return None
             continue
         if sheet:
             entries.append({"username": name, "spreadsheet_id": sheet, "account": account,

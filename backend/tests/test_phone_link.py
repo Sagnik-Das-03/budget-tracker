@@ -381,6 +381,37 @@ def test_each_account_puts_itself_on_the_phone(pair, monkeypatch):
     assert desktop.phone_view("Ravi")["on_phone"] is False
 
 
+def test_a_profile_that_cant_be_read_now_keeps_the_phones_list_as_it_is(pair, monkeypatch):
+    """As the app starts, a profile's database can be busy for a moment: sent
+    without it, the phone would delete its copy and drop its key. Nothing is
+    sent then, and all of it once it can be read."""
+    phone = PhoneReaders()
+    monkeypatch.setattr(host, "_readers", phone)
+    _with_keys()
+    linked(pair)
+    exchange()
+    held = json.loads(json.dumps(phone.held))
+    assert {p["username"] for p in held["registry"]["profiles"]} == {"Asha-HDFC", "Asha-SBI-new"}
+    real = db.session_for
+
+    def busy(db_file):
+        if db_file == "Asha-SBI-new.db":
+            raise OSError("database is locked")
+        return real(db_file)
+    monkeypatch.setattr(keys, "session_for", busy)
+    db.create_empty_db("Asha-Card.db")  # something new to send
+    keys.registry.add_user("Asha-Card", "Asha-Card.db")
+    keys.registry.set_tenant_account("Asha-Card", "Asha")
+    keys.registry.set_spreadsheet_id("Asha-Card", "s5")
+    takes = len(phone.takes)
+    desktop._call(desktop._read_link())
+    assert len(phone.takes) == takes and phone.held == held  # kept as it was
+    assert "Asha-Card" in desktop.phone_view("Asha")["not_on_phone"]  # the status still lists what can be read
+    monkeypatch.setattr(keys, "session_for", real)
+    desktop._call(desktop._read_link())
+    assert {p["username"] for p in phone.held["registry"]["profiles"]} == {"Asha-HDFC", "Asha-SBI-new", "Asha-Card"}
+
+
 def test_a_link_from_before_accounts_sends_nothing_new(pair, monkeypatch):
     """A link made before it recorded its account: the phone keeps what it
     has until an account adds itself, rather than getting everyone's."""

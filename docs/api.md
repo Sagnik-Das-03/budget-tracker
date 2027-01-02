@@ -4,7 +4,7 @@
 
 Every endpoint of the backend, by the file it is in. Most need a login (the
 `budget_session` cookie); `app/core/features.yaml` turns some off on the phone.
-276 endpoints in 39 files.
+278 endpoints in 39 files.
 
 ## `backend/app/api/account_login.py`
 
@@ -224,6 +224,8 @@ Every endpoint of the backend, by the file it is in. Most need a login (the
 | Method | Path | What it does |
 |---|---|---|
 | POST | `/api/llm/ask` | See app/llm/ask.py. |
+| GET | `/api/llm/ask/jobs` | This profile's questions still being answered: a page opened again picks them up. |
+| GET | `/api/llm/ask/jobs/{job_id}` | A job's steps after the one numbered `after` (each has its `seq`), as they come. |
 | POST | `/api/llm/ask/stream` | Ask as it goes, one JSON object a line (app/llm/ask.py steps): the figures show as soon as they're found and the words as they're written, instead of nothing until the end. |
 | POST | `/api/llm/autocomplete` | Autocomplete |
 | POST | `/api/llm/categorize` | Categorize |

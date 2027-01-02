@@ -65,7 +65,7 @@ class OpenVinoEngine:
     def create_conversation(self, *, system_message: Optional[str] = None, max_output_tokens: int = 64,
                             **_) -> "_Conversation":
         """Thinking is turned off by the router's /no_think, as for LiteRT-LM."""
-        return _Conversation(self, system_message, max_output_tokens)
+        return _Conversation(self.pipe, self.guided, system_message, max_output_tokens)
 
     def close(self) -> None:
         self.pipe = None
@@ -74,12 +74,9 @@ class OpenVinoEngine:
 class _Conversation:
     """One question and its answer."""
 
-    def __init__(self, engine: OpenVinoEngine, system_message: Optional[str], max_output_tokens: int):
-        self.engine, self.system_message, self.max_output_tokens = engine, system_message, max_output_tokens
-
-    @property
-    def pipe(self):
-        return self.engine.pipe
+    def __init__(self, pipe, guided: bool, system_message: Optional[str], max_output_tokens: int):
+        self.pipe, self.guided = pipe, guided
+        self.system_message, self.max_output_tokens = system_message, max_output_tokens
 
     def _asked(self, prompt: str, json_schema: Optional[dict] = None):
         genai = _load()
@@ -93,7 +90,7 @@ class _Conversation:
         """response_format: the JSON schema the answer must follow, if any.
         A model whose tokenizer can't guide to it is asked with the shape in
         words instead (the router reads and mends the JSON it writes)."""
-        if response_format is not None and not self.engine.guided:
+        if response_format is not None and not self.guided:
             prompt += f"\n\nAnswer with only a JSON object following this JSON schema:\n{json.dumps(response_format)}"
             response_format = None
         return _piece(str(self.pipe.generate(*self._asked(prompt, response_format))))
